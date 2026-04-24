@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  ETALASE — Pintu masuk Zen Coder · Brick by Brick
+  Lahir di v0.5 (sinkron dengan engine v0.4 + 6 brick).
+
+  AUDIT 5 AKSIOM (apriori, ditulis sebelum publish)
+    A1 Necessity   : 5/5 — 1 halaman pintu masuk, tidak ada jalur
+                            alternatif. Tanpa file ini link README
+                            patah. Tidak ada element kosmetik.
+    A2 Locality    : 5/5 — semua styling self-contained di <style>;
+                            data tiap brick disimpan inline (DOM),
+                            i18n menempel via [data-i18n] di tempat
+                            teks dirender.
+    A3 Single Src  : 5/5 — design tokens dari engine/style.css; teks
+                            dari engine/engine.js (kamus i18n);
+                            level-count diambil dari peta brick di
+                            satu tempat di file ini.
+    A4 Visibility  : 5/5 — kalau engine.js gagal load, teks fallback
+                            (yang ditulis di textContent) tetap
+                            terbaca. Kalau salah satu brick di-rename
+                            link rusak, browser tampilkan 404 jelas.
+    A5 Reversibility: 5/5 — hapus folder etalase/ → README masih
+                            menjelaskan cara akses tiap brick langsung
+                            (bricks/<nama>/). Tidak melukai apa-apa.
+  Skor: 25/25.
+-->
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#0f0f10" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Zen Coder — Brick by Brick</title>
+<meta name="description" content="Enam brick web kecil, satu disiplin yang sama. Vanilla HTML/CSS/JS, nol dependency." />
+
+<link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+<meta property="og:title" content="Zen Coder — Brick by Brick" />
+<meta property="og:description" content="Enam brick web kecil, satu disiplin yang sama." />
+<meta property="og:image" content="../opengraph.jpg" />
+<meta property="og:type" content="website" />
+
+<link rel="stylesheet" href="../engine/style.css" />
+<style>
+  /* ============================================================ */
+  /* ETALASE-SPECIFIC LAYOUT                                       */
+  /* engine/style.css sudah menyediakan tokens, reset, keyframes.  */
+  /* ============================================================ */
+  body {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 64px 20px 96px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  main {
+    width: 100%;
+    max-width: 920px;
+    display: flex;
+    flex-direction: column;
+    gap: 64px;
+    animation: fade-in 0.6s ease-out;
+  }
+
+  /* ─── HERO ──────────────────────────────────────────────── */
+  .hero {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+    text-align: center;
+    padding-top: 24px;
+  }
+
+  .eyebrow {
+    font-size: 10px;
+    letter-spacing: var(--track-w);
+    text-transform: uppercase;
+    color: var(--ink-40);
+  }
+
+  .hero h1 {
+    font-size: clamp(28px, 6vw, 44px);
+    line-height: 1.18;
+    font-weight: 300;
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+  .hero h1 .line { display: block; }
+  .hero h1 .line-soft { color: var(--ink-70); }
+
+  .lede {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ink-70);
+    max-width: 640px;
+    margin: 0 auto;
+  }
+  .lede + .lede { color: var(--ink-40); font-size: 13px; }
+
+  /* ─── SECTION TITLES ────────────────────────────────────── */
+  .section-title {
+    font-size: 11px;
+    letter-spacing: var(--track-t);
+    text-transform: uppercase;
+    color: var(--ink-70);
+    text-align: center;
+    font-weight: 400;
+    margin: 0 0 24px;
+  }
+
+  /* ─── GRID OF BRICKS ────────────────────────────────────── */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 14px;
+  }
+
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 22px 22px 20px;
+    border: 1px solid var(--ink-10);
+    border-radius: 14px;
+    background: var(--ink-05);
+    color: var(--ink-100);
+    text-decoration: none;
+    transition: border-color 0.18s ease, transform 0.18s ease, background 0.18s ease;
+    overflow: hidden;
+    animation: lift-in 0.5s ease-out both;
+  }
+  .card:hover, .card:focus-visible {
+    border-color: var(--accent, var(--ink-40));
+    transform: translateY(-2px);
+    background: rgba(255, 255, 255, 0.06);
+    outline: none;
+  }
+  .card:focus-visible {
+    box-shadow: 0 0 0 2px var(--accent, var(--ink-100));
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent, transparent);
+    opacity: 0.85;
+  }
+
+  .card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+  }
+  .brick-num {
+    font-size: 10px;
+    letter-spacing: var(--track-t);
+    color: var(--ink-40);
+    font-variant-numeric: tabular-nums;
+  }
+  .brick-meta {
+    font-size: 9px;
+    letter-spacing: var(--track-w);
+    text-transform: uppercase;
+    color: var(--ink-40);
+  }
+  .brick-name {
+    font-size: 18px;
+    font-weight: 400;
+    letter-spacing: 0.01em;
+    color: var(--ink-100);
+  }
+  .brick-world {
+    font-size: 9px;
+    letter-spacing: var(--track-w);
+    text-transform: uppercase;
+    color: var(--accent, var(--ink-70));
+    margin-top: -6px;
+  }
+  .brick-desc {
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--ink-70);
+    margin: 4px 0 0;
+  }
+  .brick-cta {
+    margin-top: auto;
+    font-size: 10px;
+    letter-spacing: var(--track-t);
+    text-transform: uppercase;
+    color: var(--ink-100);
+    align-self: flex-start;
+    border-bottom: 1px solid var(--ink-20);
+    padding-bottom: 2px;
+    transition: border-color 0.18s ease;
+  }
+  .card:hover .brick-cta { border-color: var(--accent, var(--ink-100)); }
+
+  /* ─── PRINCIPLES ─────────────────────────────────────────── */
+  .grid-principles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+  }
+  .pcard {
+    padding: 18px 18px 18px;
+    border: 1px solid var(--ink-10);
+    border-radius: 12px;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .pcard-num {
+    font-size: 10px;
+    letter-spacing: var(--track-t);
+    color: var(--ink-40);
+    font-variant-numeric: tabular-nums;
+  }
+  .pcard-title {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: var(--track-w);
+    text-transform: uppercase;
+    color: var(--ink-100);
+  }
+  .pcard-desc {
+    font-size: 11.5px;
+    line-height: 1.55;
+    color: var(--ink-70);
+  }
+
+  /* ─── QUOTE ──────────────────────────────────────────────── */
+  .quote {
+    text-align: center;
+    margin: 24px auto 0;
+    max-width: 620px;
+    padding: 28px 16px;
+    border-top: 1px solid var(--ink-10);
+    border-bottom: 1px solid var(--ink-10);
+  }
+  .quote p {
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--ink-70);
+    font-style: italic;
+  }
+  .quote cite {
+    display: block;
+    margin-top: 10px;
+    font-size: 10px;
+    letter-spacing: var(--track-w);
+    text-transform: uppercase;
+    color: var(--ink-40);
+    font-style: normal;
+  }
+
+  /* ─── FOOTER ─────────────────────────────────────────────── */
+  footer {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-items: center;
+    text-align: center;
+  }
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 22px;
+    justify-content: center;
+  }
+  .footer-links a {
+    font-size: 10px;
+    letter-spacing: var(--track-t);
+    text-transform: uppercase;
+    color: var(--ink-70);
+    border-bottom: 1px solid transparent;
+    padding-bottom: 2px;
+    transition: color 0.18s ease, border-color 0.18s ease;
+  }
+  .footer-links a:hover,
+  .footer-links a:focus-visible {
+    color: var(--ink-100);
+    border-bottom-color: var(--ink-40);
+    outline: none;
+  }
+  .footer-tagline {
+    font-size: 9px;
+    letter-spacing: var(--track-w);
+    text-transform: uppercase;
+    color: var(--ink-40);
+  }
+
+  /* ─── STAGGER untuk lift-in animasi cards (Aksiom 1 cosmetic) ─ */
+  .grid .card:nth-child(1) { animation-delay: 0.05s; }
+  .grid .card:nth-child(2) { animation-delay: 0.10s; }
+  .grid .card:nth-child(3) { animation-delay: 0.15s; }
+  .grid .card:nth-child(4) { animation-delay: 0.20s; }
+  .grid .card:nth-child(5) { animation-delay: 0.25s; }
+  .grid .card:nth-child(6) { animation-delay: 0.30s; }
+</style>
+</head>
+<body>
+
+<main>
+
+  <!-- ─── HERO ──────────────────────────────────────────────── -->
+  <header class="hero">
+    <p class="eyebrow" data-i18n="etalase.eyebrow">Zen Coder · Seri Brick by Brick</p>
+    <h1>
+      <span class="line" data-i18n="etalase.h1.line1">Enam brick web kecil.</span>
+      <span class="line line-soft" data-i18n="etalase.h1.line2">Satu disiplin yang sama.</span>
+    </h1>
+    <p class="lede" data-i18n="etalase.lede1">Tiap brick adalah game web yang bisa dimainkan langsung di browser. Tanpa instalasi, tanpa akun, tanpa iklan. Di balik mekanika yang adiktif, tersembunyi satu prinsip strategi korporat — pemain belajar tanpa diajari.</p>
+    <p class="lede" data-i18n="etalase.lede2">Vanilla HTML/CSS/JS. Nol dependency. Nol build step. Setiap baris bisa dijustifikasi keberadaannya.</p>
+  </header>
+
+  <!-- ─── SIX BRICKS ────────────────────────────────────────── -->
+  <section aria-labelledby="bricks-title">
+    <h2 id="bricks-title" class="section-title" data-i18n="etalase.section.bricks">Enam Brick</h2>
+    <div class="grid">
+
+      <a class="card" href="../bricks/flow-state/" style="--accent: var(--accent-flow);">
+        <div class="card-head">
+          <span class="brick-num">01</span>
+          <span class="brick-meta"><span>7</span>&nbsp;<span data-i18n="etalase.brick.levels">level</span> · PWA</span>
+        </div>
+        <span class="brick-name">Flow State</span>
+        <span class="brick-world" data-i18n="etalase.brick.world.flow">The Architect</span>
+        <p class="brick-desc" data-i18n="etalase.brick.flow.desc">Sortir cairan antar tabung sampai tiap tabung satu warna. Disiplin membaca seluruh papan dulu — eksekusi setelah urutan jelas.</p>
+        <span class="brick-cta" data-i18n="etalase.cta.play">Mainkan</span>
+      </a>
+
+      <a class="card" href="../bricks/guardian/" style="--accent: var(--accent-guardian);">
+        <div class="card-head">
+          <span class="brick-num">02</span>
+          <span class="brick-meta"><span>5</span>&nbsp;<span data-i18n="etalase.brick.levels">level</span> · PWA</span>
+        </div>
+        <span class="brick-name">Guardian</span>
+        <span class="brick-world" data-i18n="etalase.brick.world.guardian">The Guardian</span>
+        <p class="brick-desc" data-i18n="etalase.brick.guardian.desc">Antrian item masuk pipeline; putar filter sampai tepat yang dibutuhkan tembus. Disiplin diam: kalau filter sudah benar, jangan disentuh.</p>
+        <span class="brick-cta" data-i18n="etalase.cta.play">Mainkan</span>
+      </a>
+
+      <a class="card" href="../bricks/connector/" style="--accent: var(--accent-connector);">
+        <div class="card-head">
+          <span class="brick-num">03</span>
+          <span class="brick-meta"><span>5</span>&nbsp;<span data-i18n="etalase.brick.levels">level</span> · PWA</span>
+        </div>
+        <span class="brick-name">Connector</span>
+        <span class="brick-world" data-i18n="etalase.brick.world.connector">The Connector</span>
+        <p class="brick-desc" data-i18n="etalase.brick.connector.desc">Tarik jalur dari sumber ke tujuan di grid. Tikungan punya biaya. Disiplin routing minimum — komunikasi yang rapi.</p>
+        <span class="brick-cta" data-i18n="etalase.cta.play">Mainkan</span>
+      </a>
+
+      <a class="card" href="../bricks/optimizer/" style="--accent: var(--accent-optimizer);">
+        <div class="card-head">
+          <span class="brick-num">04</span>
+          <span class="brick-meta"><span>5</span>&nbsp;<span data-i18n="etalase.brick.levels">level</span> · PWA</span>
+        </div>
+        <span class="brick-name">Optimizer</span>
+        <span class="brick-world" data-i18n="etalase.brick.world.optimizer">The Optimizer</span>
+        <p class="brick-desc" data-i18n="etalase.brick.optimizer.desc">Susun N slot operator dari palette sampai hasil = target. Disiplin memilih operator yang tepat, bukan menumpuk operator.</p>
+        <span class="brick-cta" data-i18n="etalase.cta.play">Mainkan</span>
+      </a>
+
+      <a class="card" href="../bricks/refactor/" style="--accent: var(--accent-refactor);">
+        <div class="card-head">
+          <span class="brick-num">05</span>
+          <span class="brick-meta"><span>6</span>&nbsp;<span data-i18n="etalase.brick.levels">level</span> · PWA</span>
+        </div>
+        <span class="brick-name">Refactor</span>
+        <span class="brick-world" data-i18n="etalase.brick.world.refactor">The Refactorer</span>
+        <p class="brick-desc" data-i18n="etalase.brick.refactor.desc">Pipeline sudah benar tapi terlalu panjang. Hapus slot yang tidak mengubah hasil. Disiplin merampingkan tanpa merusak.</p>
+        <span class="brick-cta" data-i18n="etalase.cta.play">Mainkan</span>
+      </a>
+
+      <a class="card" href="../bricks/tracer/" style="--accent: var(--accent-tracer);">
+        <div class="card-head">
+          <span class="brick-num">06</span>
+          <span class="brick-meta"><span>6</span>&nbsp;<span data-i18n="etalase.brick.levels">level</span> · PWA</span>
+        </div>
+        <span class="brick-name">Tracer</span>
+        <span class="brick-world" data-i18n="etalase.brick.world.tracer">The Tracer</span>
+        <p class="brick-desc" data-i18n="etalase.brick.tracer.desc">Pipeline yang outputnya beda dari yang dijanjikan. Satu slot bohong. Telusuri mundur, tuduh yang benar — disiplin debugging biner yang menyamar jadi puzzle deduksi.</p>
+        <span class="brick-cta" data-i18n="etalase.cta.play">Mainkan</span>
+      </a>
+
+    </div>
+  </section>
+
+  <!-- ─── FIVE PRINCIPLES ──────────────────────────────────── -->
+  <section aria-labelledby="principles-title">
+    <h2 id="principles-title" class="section-title" data-i18n="etalase.section.principles">Lima Prinsip</h2>
+    <div class="grid-principles">
+
+      <div class="pcard">
+        <span class="pcard-num">01</span>
+        <span class="pcard-title" data-i18n="etalase.principle.1.title">Necessity</span>
+        <p class="pcard-desc" data-i18n="etalase.principle.1.desc">Kalau bisa dihapus, hapus. Tiap baris harus bisa dijustifikasi.</p>
+      </div>
+
+      <div class="pcard">
+        <span class="pcard-num">02</span>
+        <span class="pcard-title" data-i18n="etalase.principle.2.title">Locality</span>
+        <p class="pcard-desc" data-i18n="etalase.principle.2.desc">Efek harus terlihat di tempat penyebabnya. Tidak ada aksi jarak jauh.</p>
+      </div>
+
+      <div class="pcard">
+        <span class="pcard-num">03</span>
+        <span class="pcard-title" data-i18n="etalase.principle.3.title">Single Source</span>
+        <p class="pcard-desc" data-i18n="etalase.principle.3.desc">Satu sumber kebenaran per topik. Jangan duplikasi pengetahuan.</p>
+      </div>
+
+      <div class="pcard">
+        <span class="pcard-num">04</span>
+        <span class="pcard-title" data-i18n="etalase.principle.4.title">Visibility</span>
+        <p class="pcard-desc" data-i18n="etalase.principle.4.desc">Gagal eksplisit, bukan diam-diam. Status sistem harus terbaca.</p>
+      </div>
+
+      <div class="pcard">
+        <span class="pcard-num">05</span>
+        <span class="pcard-title" data-i18n="etalase.principle.5.title">Reversibility</span>
+        <p class="pcard-desc" data-i18n="etalase.principle.5.desc">Setiap perubahan harus bisa dibatalkan. Aksi punya pintu mundur.</p>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ─── QUOTE ──────────────────────────────────────────────── -->
+  <blockquote class="quote">
+    <p data-i18n="etalase.quote">Patung itu sudah ada di dalam batu — tugasku hanya menghilangkan bagian yang bukan patung.</p>
+    <cite data-i18n="etalase.quote.by">— Michelangelo (analogi Aksiom 1)</cite>
+  </blockquote>
+
+  <!-- ─── FOOTER ─────────────────────────────────────────────── -->
+  <footer>
+    <nav class="footer-links" aria-label="Documentation">
+      <a href="../docs/PHILOSOPHY.md" data-i18n="etalase.link.philosophy">5 Aksiom</a>
+      <a href="../docs/ROADMAP.md"    data-i18n="etalase.link.roadmap">Roadmap</a>
+      <a href="../engine/template.html" data-i18n="etalase.link.template">Template</a>
+    </nav>
+    <p class="footer-tagline" data-i18n="etalase.footer.tagline">Vanilla web. Open source. MIT.</p>
+  </footer>
+
+</main>
+
+<!-- engine.js: i18n + auto lang toggle (pojok kanan-atas), reduced-motion override.
+     Gagal load → halaman tetap terbaca (teks fallback ada di setiap [data-i18n]). -->
+<script src="../engine/engine.js"></script>
+</body>
+</html>

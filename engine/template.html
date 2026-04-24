@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  ZEN ENGINE TEMPLATE — v0.3
+  Brick boilerplate untuk seri "Brick by Brick"
+  Filosofi: vanilla HTML/CSS/JS, nol dependency, nol build.
+  ============================================================
+
+  CARA PAKAI (6 langkah):
+    1. cp engine/template.html bricks/<nama-brick>/index.html
+    2. Cari semua "@@ BRICK @@" → isi sesuai brick
+    3. Cari semua "@@ ENGINE @@" → JANGAN sentuh kecuali update engine
+    4. Bangun mekanika brick di section "GAME LOGIC"
+    5. Siapkan 3 file PWA pendamping di folder brick:
+       - manifest.webmanifest (lihat snippet di engine/README.md)
+       - sw.js                (lihat snippet di engine/README.md)
+       - icon.svg             (desain sendiri, 1 SVG mask-friendly)
+    6. Audit 5 Aksiom, tulis hasil ke header file (komentar inline)
+
+  Yang sudah disiapkan engine.js (jangan duplikasi di brick):
+    - Design tokens (palet, tracking, motion)
+    - Login flow + persistence pattern (loadProfile + bootSession)
+    - Overlay hasil + animasi cascade
+    - RNG deterministik (xorshift32) → Engine.rng(seed)
+    - cycle(arr, current) helper → Engine.cycle(arr, current)
+    - Persistence → Engine.loadAll(key) / Engine.saveAll(key, data)
+    - bumpStatus → Engine.bumpStatus($el)
+    - Event bus (v0.3) → Engine.events.on/off/emit
+    - Level validator (v0.3) → Engine.validateLevel(schema, cfg, ctx)
+    - PWA wiring (link manifest + icon, registrasi SW)
+    - Keyboard shortcut (Enter di login)
+
+  Yang TIDAK disiapkan engine (sengaja):
+    - Render gameplay → brick yang tahu
+    - Logic menang/kalah → brick yang tahu
+    - Solver / scoring → brick yang tahu
+    - Sound → tahan godaan, tambah saat pasti perlu
+-->
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0f0f10" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title><!-- @@ BRICK @@ --></title>
+<!-- @@ ENGINE @@ — PWA wiring. Brick wajib menyediakan 3 file pendamping. -->
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<style>
+  /* @@ ENGINE @@ — DESIGN TOKENS */
+  :root {
+    --bg:       #0f0f10;
+    --ink-100:  rgba(255, 255, 255, 1);
+    --ink-70:   rgba(255, 255, 255, 0.70);
+    --ink-40:   rgba(255, 255, 255, 0.40);
+    --ink-20:   rgba(255, 255, 255, 0.20);
+    --track-w:  0.18em;
+    --track-t:  0.4em;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--ink-100);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-weight: 300;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* @@ ENGINE @@ — MOTION */
+  @keyframes fade-in    { from { opacity: 0; transform: translateY(6px); }  to { opacity: 1; transform: translateY(0); } }
+  @keyframes pop        { 0% { transform: scale(1); } 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  @keyframes overlay-in { from { opacity: 0; backdrop-filter: blur(0); }    to { opacity: 1; backdrop-filter: blur(8px); } }
+  @keyframes lift-in    { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* @@ ENGINE @@ — LOGIN */
+  #login {
+    flex: 1;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 32px; padding: 32px 28px;
+    animation: fade-in 0.6s ease-out;
+  }
+  #login h1 { letter-spacing: var(--track-t); font-size: 14px; color: var(--ink-70); }
+  #login p  { font-size: 10px; color: var(--ink-40); letter-spacing: var(--track-w); text-transform: uppercase; margin-top: -16px; }
+  #login input {
+    width: 100%; max-width: 240px;
+    background: transparent; border: none; border-bottom: 1px solid var(--ink-20);
+    color: var(--ink-100); padding: 14px 0; font-size: 16px; text-align: center;
+    font-family: inherit; font-weight: 300; letter-spacing: 0.1em;
+    outline: none; transition: border-bottom-color 0.3s ease;
+  }
+  #login input:focus { border-bottom-color: var(--ink-100); }
+  #login button {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 44px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  #login button:hover  { box-shadow: 0 0 32px 0 rgba(255, 255, 255, 0.18); }
+  #login button:active { transform: scale(0.96); }
+
+  /* @@ ENGINE @@ — GAME SHELL (header / board / footer) */
+  #game { flex: 1; display: none; flex-direction: column; animation: fade-in 0.5s ease-out; position: relative; }
+  #header { padding: 28px 20px 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #level-num   { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-70); text-transform: uppercase; font-weight: 400; }
+  #level-label { font-size: 9px;  letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; }
+  #board { flex: 1; display: flex; gap: 8px; align-items: center; justify-content: center; padding: 12px 6px; flex-wrap: nowrap; }
+  #footer { padding: 16px 24px 32px; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  #status { font-size: 13px; color: var(--ink-70); font-variant-numeric: tabular-nums; }
+  #status .label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); margin-left: 6px; text-transform: uppercase; }
+  #status.bumped { animation: pop 0.45s ease-out; }
+  .quiet-actions { display: flex; gap: 32px; align-items: center; }
+  .link {
+    background: none; border: none; color: var(--ink-40);
+    font-family: inherit; font-size: 10px; letter-spacing: var(--track-w);
+    text-transform: uppercase; cursor: pointer; padding: 6px 4px;
+    transition: color 0.2s ease, transform 0.15s ease;
+  }
+  .link:hover  { color: var(--ink-100); }
+  .link:active { transform: scale(0.96); }
+
+  /* @@ ENGINE @@ — OVERLAY */
+  #overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.88);
+    display: none; flex-direction: column; justify-content: center; align-items: center;
+    gap: 28px; padding: 40px 28px; z-index: 10;
+    animation: overlay-in 0.5s ease-out;
+  }
+  #overlay.show { display: flex; }
+  #overlay > * { animation: lift-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  #overlay > *:nth-child(1) { animation-delay: 0.05s; }
+  #overlay > *:nth-child(2) { animation-delay: 0.15s; }
+  #overlay > *:nth-child(3) { animation-delay: 0.30s; }
+  #overlay > *:nth-child(4) { animation-delay: 0.40s; }
+  #overlay > *:nth-child(5) { animation-delay: 0.50s; }
+  #overlay-title { font-size: 10px; letter-spacing: var(--track-t); color: var(--ink-40); text-transform: uppercase; }
+  #overlay-score { font-size: 96px; font-weight: 100; line-height: 1; color: var(--ink-100); letter-spacing: -0.02em; display: flex; align-items: baseline; }
+  #overlay-score .unit { font-size: 22px; color: var(--ink-40); margin-left: 6px; font-weight: 200; letter-spacing: 0; }
+  #overlay-stats { font-size: 11px; letter-spacing: var(--track-w); color: var(--ink-70); text-transform: uppercase; text-align: center; line-height: 2.2; }
+  #overlay-stats .dim { color: var(--ink-40); }
+  #overlay-stats em   { font-style: normal; color: var(--ink-100); font-weight: 500; }
+  #overlay-hint { font-size: 10px; letter-spacing: 0.22em; color: var(--ink-40); text-align: center; max-width: 280px; line-height: 1.8; text-transform: uppercase; }
+  .overlay-actions { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 8px; }
+  .primary {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 56px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  .primary:hover  { box-shadow: 0 0 32px rgba(255, 255, 255, 0.2); }
+  .primary:active { transform: scale(0.96); }
+
+  /* @@ BRICK @@ — game-specific styling
+     Contoh Flow State: .tube, .layer.c0..c5
+     Tulis di sini, bukan di engine block.
+  */
+</style>
+</head>
+<body>
+
+<!-- @@ ENGINE @@ — LOGIN VIEW -->
+<div id="login">
+  <h1><!-- @@ BRICK @@ — judul brick (mis. FLOW STATE) --></h1>
+  <p>masuk untuk menyimpan progres</p>
+  <input id="name-input" type="text" maxlength="16" placeholder="nama kamu" autocomplete="off" />
+  <button id="enter-btn">Masuk</button>
+</div>
+
+<!-- @@ ENGINE @@ — GAME VIEW -->
+<div id="game">
+  <div id="header">
+    <div id="level-num"></div>
+    <div id="level-label"></div>
+  </div>
+
+  <!-- @@ BRICK @@ — board diisi via JS render() spesifik brick -->
+  <div id="board"></div>
+
+  <div id="footer">
+    <div id="status"></div>
+    <div class="quiet-actions">
+      <button id="reset" class="link">Ulang</button>
+      <button id="logout" class="link">Keluar</button>
+    </div>
+  </div>
+
+  <div id="overlay">
+    <div id="overlay-title">Level <span id="overlay-level"></span> · Selesai</div>
+    <div id="overlay-score"><span id="overlay-pct">100</span><span class="unit">%</span></div>
+    <div id="overlay-stats">
+      <div><em id="overlay-moves">–</em> langkah <span class="dim">·</span> optimal <em id="overlay-optimal">–</em></div>
+      <div class="dim">Rekor terbaikmu <em id="overlay-best">–</em></div>
+    </div>
+    <div id="overlay-hint"></div>
+    <div class="overlay-actions">
+      <button id="next-btn" class="primary">Lanjut</button>
+      <button id="retry-btn" class="link">Coba turunkan</button>
+    </div>
+  </div>
+</div>
+
+<!-- @@ ENGINE @@ — load engine sebelum inline script -->
+<script src="../../engine/engine.js"></script>
+<script>
+  /* ==========================================================
+   * @@ ENGINE @@ — KONSTANTA FRAMEWORK
+   * ========================================================== */
+  const STORAGE_KEY   = "@@BRICK_NAME@@:v1"; // @@ BRICK @@ — ganti nama
+  const LAST_USER_KEY = STORAGE_KEY + ":last";
+
+  /* @@ ENGINE @@ — thin wrappers agar callsite tidak pegang key. */
+  const loadAll = ()      => Engine.loadAll(STORAGE_KEY);
+  const saveAll = (all)   => Engine.saveAll(STORAGE_KEY, all);
+
+  /* ==========================================================
+   * @@ BRICK @@ — KONFIGURASI LEVEL
+   * Ganti seluruh array sesuai mekanika brick.
+   * Field bebas, asal: { id, label, ...field-brick-spesifik, seed }
+   * ========================================================== */
+  const LEVELS = [
+    { id: 1, label: "Pemanasan", seed: 13371 /*, ...config brick */ },
+    // tambah level di sini
+  ];
+
+  /* ==========================================================
+   * @@ ENGINE @@ — SESSION STATE (root, eksplisit)
+   * Aksiom 4: semua mutable state diumumkan di sini.
+   * ========================================================== */
+  let user      = null;
+  let levelIdx  = 0;
+  let moves     = 0;
+  let bestMoves = {};
+
+  /* ==========================================================
+   * @@ BRICK @@ — STATE GAMEPLAY
+   * Tambahkan variable yang khas brick ini (tubes, grid, dll)
+   * ========================================================== */
+  // let board = [];
+  // let selected = null;
+
+  /* ==========================================================
+   * @@ BRICK @@ — buildLevel(cfg) → state awal
+   * Pure function: cfg → initial gameplay state.
+   * Tidak menyentuh DOM, tidak menyentuh moves.
+   * ========================================================== */
+  function buildLevel(cfg) {
+    // const r = Engine.rng(cfg.seed);
+    // ... susun state awal
+    return /* state */ null;
+  }
+
+  /* ==========================================================
+   * @@ BRICK @@ — isWin(state) → bool
+   * Pure function: state → boolean.
+   * ========================================================== */
+  function isWin(state) {
+    return false;
+  }
+
+  /* ==========================================================
+   * @@ BRICK @@ — render gameplay
+   * Render state → DOM #board. Tidak mengubah state.
+   * ========================================================== */
+  function renderBoard() {
+    const $board = document.getElementById("board");
+    $board.innerHTML = "";
+    // ...
+  }
+
+  /* ==========================================================
+   * @@ ENGINE @@ — PROFILE LIFECYCLE
+   * v0.2: dipisah jadi loadProfile (pure state) + bootSession
+   * (orchestrator). Aksiom 4 (Visibility): tidak ada side effect
+   * tersembunyi di loadProfile — pemanggil yang putuskan urutan.
+   * ========================================================== */
+  function loadProfile(name) {
+    const all = loadAll();
+    const p   = all[name] || {};
+    user      = name;
+    levelIdx  = Math.min(p.levelIdx ?? 0, LEVELS.length - 1);
+    bestMoves = p.bestMoves ?? {};
+  }
+
+  function bootSession(name) {
+    loadProfile(name);
+    startLevel();
+  }
+
+  function persist() {
+    const all = loadAll();
+    all[user] = { levelIdx, bestMoves };
+    saveAll(all);
+  }
+
+  function startLevel() {
+    const cfg = LEVELS[levelIdx];
+    /* state */ buildLevel(cfg); // @@ BRICK @@ — assign ke variable brick
+    moves = 0;
+    /* v0.3 lifecycle event — konsumen: replay (F2), leaderboard (F5). */
+    Engine.events.emit("levelStart", { brick: "@@BRICK_NAME@@", level: levelIdx });
+  }
+
+  /* ==========================================================
+   * @@ ENGINE @@ — RENDER SHELL (header / status)
+   * ========================================================== */
+  function renderHeader() {
+    const cfg = LEVELS[levelIdx];
+    document.getElementById("level-num").textContent   = "Level " + cfg.id;
+    document.getElementById("level-label").textContent = cfg.label;
+  }
+
+  function renderStatus() {
+    document.getElementById("status").innerHTML =
+      moves + '<span class="label">klik</span>';
+  }
+
+  function bumpStatus() {
+    Engine.bumpStatus(document.getElementById("status"));
+  }
+
+  function renderGame() {
+    renderHeader();
+    renderStatus();
+    renderBoard();
+  }
+
+  /* ==========================================================
+   * @@ ENGINE @@ — VIEW SWITCHING
+   * ========================================================== */
+  function showLogin() {
+    document.getElementById("login").style.display = "flex";
+    document.getElementById("game").style.display  = "none";
+    document.getElementById("overlay").classList.remove("show");
+  }
+  function showGame() {
+    document.getElementById("login").style.display = "none";
+    document.getElementById("game").style.display  = "flex";
+  }
+
+  /* ==========================================================
+   * @@ BRICK @@ — showResults() — overlay setelah menang
+   * Boleh dimodifikasi: scoring system tiap brick beda.
+   * Contoh kerangka di bawah; ganti perhitungan persen sesuai
+   * mekanika brick (Flow State pakai optimal/moves; brick lain
+   * mungkin pakai lain).
+   * ========================================================== */
+  function showResults() {
+    const cfg  = LEVELS[levelIdx];
+    const best = bestMoves[cfg.id];
+
+    document.getElementById("overlay-level").textContent = cfg.id;
+    document.getElementById("overlay-moves").textContent = moves;
+    document.getElementById("overlay-optimal").textContent = "–"; // @@ BRICK @@
+
+    // @@ BRICK @@ — hitung persen & hint
+    const pct  = 100;
+    const hint = "Selesai.";
+    document.getElementById("overlay-score").innerHTML =
+      '<span id="overlay-pct">' + pct + '</span><span class="unit">%</span>';
+    document.getElementById("overlay-hint").textContent = hint;
+
+    const newBest = (best === undefined || moves < best) ? moves : best;
+    if (newBest !== best) bestMoves[cfg.id] = moves;
+    document.getElementById("overlay-best").textContent = newBest;
+
+    const isLast = levelIdx === LEVELS.length - 1;
+    document.getElementById("next-btn").textContent = isLast ? "Ulangi dari awal" : "Lanjut";
+
+    /* v0.3 lifecycle event — konsumen: leaderboard (F5), analytics. */
+    Engine.events.emit("win", {
+      brick: "@@BRICK_NAME@@",
+      level: levelIdx,
+      taps:  moves,
+      optimal: null /* @@ BRICK @@ — isi nilai optimal jika dihitung */
+    });
+
+    persist();
+    document.getElementById("overlay").classList.add("show");
+  }
+
+  /* ==========================================================
+   * @@ ENGINE @@ — EVENT WIRING (tombol shell)
+   * ========================================================== */
+  document.getElementById("reset").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("retry-btn").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("next-btn").addEventListener("click", () => {
+    levelIdx = (levelIdx === LEVELS.length - 1) ? 0 : levelIdx + 1;
+    startLevel();
+    persist();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("logout").addEventListener("click", () => {
+    localStorage.removeItem(LAST_USER_KEY);
+    user = null;
+    document.getElementById("name-input").value = "";
+    showLogin();
+  });
+  document.getElementById("enter-btn").addEventListener("click", enter);
+  document.getElementById("name-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") enter();
+  });
+
+  function enter() {
+    const name = document.getElementById("name-input").value.trim();
+    if (!name) return;
+    bootSession(name);
+    localStorage.setItem(LAST_USER_KEY, name);
+    showGame();
+    renderGame();
+  }
+
+  /* ==========================================================
+   * @@ ENGINE @@ — BOOT
+   * ========================================================== */
+  const lastUser = localStorage.getItem(LAST_USER_KEY);
+  if (lastUser) {
+    bootSession(lastUser);
+    showGame();
+    renderGame();
+  } else {
+    showLogin();
+  }
+
+  /* @@ ENGINE @@ — PWA SW REGISTRATION (v0.3)
+     Aksiom 4 (Visibility): error eksplisit, tidak ditelan diam.
+     Brick wajib menyediakan ./sw.js (lihat snippet README engine). */
+  Engine.registerPWA("./sw.js");
+</script>
+</body>
+</html>

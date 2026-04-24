@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  GUARDIAN — Brick 3 dari Zen Coder
+  World 2 — The Guardian (mekanika filter triage)
+  Lahir dari engine/template.html v0.1
+  ============================================================
+
+  DESAIN INTI (Aksiom 4 — Visibility, ditulis di tempat keputusan):
+
+  Mekanika: jalur horizontal. Sumber kiri memuntahkan ANTRIAN item
+  berwarna (terlihat di queue preview). Antara sumber dan sink ada
+  FILTER yang bisa di-TAP untuk memutar status:
+    OPEN → ONLY_C0 → ONLY_C1 → OPEN
+  Item lolos = sampai sink dan dihitung per warna.
+  Item ditolak = tersangkut visual di filter itu.
+
+  Win: count tiba per warna = demand sink (exact match).
+  Belum win? Tweak filter; trace LIVE jadi bisa diprediksi.
+
+  Audit Aksiom (jujur, ditulis sebelum coding selesai):
+    1 — Necessity:
+        - 3 cycle state: OPEN, ONLY_C0, ONLY_C1. Cukup untuk semua
+          level MVP. State baru cuma ditambah kalau level baru
+          benar-benar butuh — bukan karena "mungkin nanti".
+        - 1 interaksi: TAP filter. Tanpa drag, slider, kapasitas
+          eksplisit, atau menu konteks.
+        - Tanpa timer, tanpa combo, tanpa undo.
+    2 — Locality:
+        - filterStates = 2D array integer. Murni data.
+        - trace(pipeline, states) → { arrived, stuck }. Pure.
+        - Render = derivasi dari state + trace. DOM tidak menyimpan.
+    3 — Single Source:
+        - PASSES lookup didefinisikan SEKALI.
+        - FILTER_CYCLE array tunggal.
+        - Queue/demand/filters per level di SATU array LEVELS.
+    4 — Visibility:
+        - Trace LIVE: tiap tap, sink count berubah real-time.
+        - Item tersangkut tampil sebagai dot di filter terkait.
+        - Optimal tap manual di komentar tiap level.
+    5 — Reversibility:
+        - Tambah level = tambah entry di LEVELS.
+        - Tambah filter mode = tambah ke PASSES + FILTER_CYCLE.
+        - Hapus brick = hapus folder. Engine + brick lain aman.
+
+  Skor audit apriori: 24/25 (-1 di Aksiom 1: L12 optimal=0 butuh
+  fallback formula pct. Dimitigasi dengan branching kecil di
+  showResults.)
+
+  Pola yang muncul (sample size 2 — calon engine v0.2):
+    - cycle(arr, current) — pola identik dengan Connector
+    - bumpStatus() — pola identik dengan Connector + Flow State
+    - PWA registration block — pola identik
+-->
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0f0f10" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Guardian</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<style>
+  /* ============================================================ */
+  /* DESIGN TOKENS — match Flow State + Connector (Aksiom 3)      */
+  /* ============================================================ */
+  :root {
+    --bg:       #0f0f10;
+    --ink-100:  rgba(255, 255, 255, 1);
+    --ink-70:   rgba(255, 255, 255, 0.70);
+    --ink-40:   rgba(255, 255, 255, 0.40);
+    --ink-20:   rgba(255, 255, 255, 0.20);
+    --ink-10:   rgba(255, 255, 255, 0.10);
+    --ink-05:   rgba(255, 255, 255, 0.05);
+    --track-w:  0.18em;
+    --track-t:  0.4em;
+
+    /* warna item — match Flow State + Connector */
+    --c0: #00e5ff;
+    --c1: #ff2bd6;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--ink-100);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-weight: 300;
+    display: flex; flex-direction: column;
+    user-select: none; -webkit-user-select: none;
+  }
+
+  /* MOTION */
+  @keyframes fade-in    { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes pop        { 0% { transform: scale(1); } 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  @keyframes overlay-in { from { opacity: 0; backdrop-filter: blur(0); } to { opacity: 1; backdrop-filter: blur(8px); } }
+  @keyframes lift-in    { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes glow-pulse { 0%, 100% { filter: drop-shadow(0 0 4px currentColor); } 50% { filter: drop-shadow(0 0 14px currentColor); } }
+
+  /* LOGIN — pola identik dengan Connector */
+  #login {
+    flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 32px; padding: 32px 28px; animation: fade-in 0.6s ease-out;
+  }
+  #login h1 { letter-spacing: var(--track-t); font-size: 14px; color: var(--ink-70); }
+  #login p  { font-size: 10px; color: var(--ink-40); letter-spacing: var(--track-w); text-transform: uppercase; margin-top: -16px; }
+  #login input {
+    width: 100%; max-width: 240px;
+    background: transparent; border: none; border-bottom: 1px solid var(--ink-20);
+    color: var(--ink-100); padding: 14px 0; font-size: 16px; text-align: center;
+    font-family: inherit; font-weight: 300; letter-spacing: 0.1em;
+    outline: none; transition: border-bottom-color 0.3s ease;
+  }
+  #login input:focus { border-bottom-color: var(--ink-100); }
+  #login button {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 44px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  #login button:hover  { box-shadow: 0 0 32px 0 rgba(255, 255, 255, 0.18); }
+  #login button:active { transform: scale(0.96); }
+
+  /* GAME SHELL */
+  #game { flex: 1; display: none; flex-direction: column; animation: fade-in 0.5s ease-out; position: relative; }
+  #header { padding: 28px 20px 16px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #level-num   { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-70); text-transform: uppercase; font-weight: 400; }
+  #level-label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; }
+  #board { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: stretch; gap: 36px; padding: 12px 16px; }
+  #footer { padding: 16px 24px 32px; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  #status { font-size: 13px; color: var(--ink-70); font-variant-numeric: tabular-nums; }
+  #status .label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); margin-left: 6px; text-transform: uppercase; }
+  #status.bumped { animation: pop 0.45s ease-out; }
+  .quiet-actions { display: flex; gap: 32px; align-items: center; }
+  .link {
+    background: none; border: none; color: var(--ink-40);
+    font-family: inherit; font-size: 10px; letter-spacing: var(--track-w);
+    text-transform: uppercase; cursor: pointer; padding: 6px 4px;
+    transition: color 0.2s ease, transform 0.15s ease;
+  }
+  .link:hover  { color: var(--ink-100); }
+  .link:active { transform: scale(0.96); }
+
+  /* OVERLAY */
+  #overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.88);
+    display: none; flex-direction: column; justify-content: center; align-items: center;
+    gap: 28px; padding: 40px 28px; z-index: 10;
+    animation: overlay-in 0.5s ease-out;
+  }
+  #overlay.show { display: flex; }
+  #overlay > * { animation: lift-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  #overlay > *:nth-child(1) { animation-delay: 0.05s; }
+  #overlay > *:nth-child(2) { animation-delay: 0.15s; }
+  #overlay > *:nth-child(3) { animation-delay: 0.30s; }
+  #overlay > *:nth-child(4) { animation-delay: 0.40s; }
+  #overlay > *:nth-child(5) { animation-delay: 0.50s; }
+  #overlay-title { font-size: 10px; letter-spacing: var(--track-t); color: var(--ink-40); text-transform: uppercase; }
+  #overlay-score { font-size: 96px; font-weight: 100; line-height: 1; color: var(--ink-100); letter-spacing: -0.02em; display: flex; align-items: baseline; }
+  #overlay-score .unit { font-size: 22px; color: var(--ink-40); margin-left: 6px; font-weight: 200; letter-spacing: 0; }
+  #overlay-stats { font-size: 11px; letter-spacing: var(--track-w); color: var(--ink-70); text-transform: uppercase; text-align: center; line-height: 2.2; }
+  #overlay-stats .dim { color: var(--ink-40); }
+  #overlay-stats em   { font-style: normal; color: var(--ink-100); font-weight: 500; }
+  #overlay-hint { font-size: 10px; letter-spacing: 0.22em; color: var(--ink-40); text-align: center; max-width: 280px; line-height: 1.8; text-transform: uppercase; }
+  .overlay-actions { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 8px; }
+  .primary {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 56px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  .primary:hover  { box-shadow: 0 0 32px rgba(255, 255, 255, 0.2); }
+  .primary:active { transform: scale(0.96); }
+
+  /* HELP OVERLAY — Aksiom 4 */
+  #help-overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.94);
+    display: none; flex-direction: column;
+    justify-content: center; align-items: center;
+    gap: 22px; padding: 40px 28px;
+    z-index: 11; animation: overlay-in 0.4s ease-out;
+  }
+  #help-overlay.show { display: flex; }
+  #help-overlay > * { animation: lift-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  .help-title { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-100); text-transform: uppercase; font-weight: 400; }
+  .help-body  { max-width: 320px; font-size: 12.5px; line-height: 1.7; color: var(--ink-70); font-weight: 300; }
+  .help-body h3 { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; font-weight: 400; margin: 14px 0 4px; }
+  .help-body h3:first-child { margin-top: 0; }
+  .help-body p  { margin: 4px 0; }
+  .help-body ul { padding-left: 16px; margin: 4px 0; }
+  .help-body li { margin: 4px 0; }
+  .help-body em { color: var(--ink-100); font-style: normal; font-weight: 400; }
+
+  /* ============================================================ */
+  /* GUARDIAN-SPECIFIC                                             */
+  /* ============================================================ */
+
+  .pipeline {
+    display: flex; align-items: center; gap: 0;
+    padding: 18px 8px; position: relative;
+  }
+
+  /* sumber: lingkaran kecil + queue antrian di sebelah kanan */
+  .source {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 6px;
+    padding-right: 4px;
+  }
+  .source-dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    background: var(--ink-40);
+    flex: 0 0 auto;
+  }
+  .queue {
+    display: flex; gap: 4px; align-items: center;
+    padding: 6px 8px;
+    border-radius: 999px;
+    background: var(--ink-05);
+  }
+  .queue .item {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: var(--col, var(--ink-40));
+    box-shadow: 0 0 6px color-mix(in srgb, var(--col) 50%, transparent);
+  }
+
+  /* segmen pipa (garis horizontal kosong antar elemen) */
+  .pipe {
+    flex: 1 1 auto;
+    height: 2px;
+    background: var(--ink-20);
+    min-width: 18px;
+  }
+
+  /* filter: tombol vertikal yang bisa di-tap */
+  .filter {
+    flex: 0 0 auto;
+    width: 38px; height: 72px;
+    background: transparent;
+    border: 1px solid var(--ink-20);
+    border-radius: 6px;
+    cursor: pointer;
+    position: relative;
+    display: flex; align-items: center; justify-content: center;
+    transition: border-color 0.2s ease, transform 0.1s ease;
+    padding: 0;
+  }
+  .filter:hover  { border-color: var(--ink-40); }
+  .filter:active { transform: scale(0.94); }
+
+  /* indikator state filter (bar warna di tengah) */
+  .filter .bar {
+    width: 6px; height: 56px; border-radius: 2px;
+    background: var(--ink-20);
+    transition: background 0.2s ease, box-shadow 0.2s ease;
+  }
+  .filter[data-state="1"] .bar {
+    background: var(--c0);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--c0) 60%, transparent);
+  }
+  .filter[data-state="2"] .bar {
+    background: var(--c1);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--c1) 60%, transparent);
+  }
+
+  /* item tersangkut di filter — tampil di bawah */
+  .stuck {
+    position: absolute;
+    top: 100%; left: 50%; transform: translateX(-50%);
+    margin-top: 8px;
+    display: flex; gap: 3px;
+    min-height: 12px;
+  }
+  .stuck .item {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--col);
+    opacity: 0.7;
+  }
+
+  /* sink: lingkaran besar + demand badge per warna */
+  .sink {
+    flex: 0 0 auto;
+    display: flex; align-items: center; gap: 8px;
+    padding-left: 4px;
+  }
+  .sink-body {
+    width: 36px; height: 36px; border-radius: 50%;
+    background: var(--ink-10);
+    border: 1px solid var(--ink-20);
+    flex: 0 0 auto;
+  }
+  .demand {
+    display: flex; flex-direction: column; gap: 4px;
+    font-size: 10px; letter-spacing: var(--track-w);
+    color: var(--ink-70);
+    font-variant-numeric: tabular-nums;
+  }
+  .demand .row {
+    display: flex; align-items: center; gap: 5px;
+  }
+  .demand .dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--col);
+    flex: 0 0 auto;
+  }
+  .demand .row.zero    { color: var(--ink-40); }
+  .demand .row.match   { color: var(--ink-100); }
+  .demand .row.match .dot { animation: glow-pulse 2s ease-in-out infinite; color: var(--col); }
+  .demand .row.over    { color: var(--c1); }
+
+  @media (max-width: 360px) {
+    #board { gap: 22px; padding: 8px 8px; }
+    .filter { width: 32px; height: 60px; }
+    .filter .bar { height: 46px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login">
+  <h1>GUARDIAN</h1>
+  <p data-i18n="login.hint">masuk untuk menyimpan progres</p>
+  <input id="name-input" type="text" maxlength="16" placeholder="nama kamu" autocomplete="off" data-i18n-placeholder="login.placeholder" aria-label="Nama kamu" />
+  <button id="enter-btn" data-i18n="login.enter" aria-label="Masuk dan mulai bermain">Masuk</button>
+</div>
+
+<!-- GAME -->
+<div id="game">
+  <div id="header">
+    <div id="level-num"></div>
+    <div id="level-label"></div>
+  </div>
+  <div id="board"></div>
+  <div id="footer">
+    <div id="status"></div>
+    <div class="quiet-actions">
+      <button id="help" class="link" data-i18n="action.howto" aria-label="Cara main">Cara main</button>
+      <button id="reset" class="link" data-i18n="action.reset" aria-label="Ulang level">Ulang</button>
+      <button id="logout" class="link" data-i18n="action.logout" aria-label="Keluar dari sesi">Keluar</button>
+    </div>
+  </div>
+
+  <div id="help-overlay">
+    <div class="help-title" data-i18n="help.title">Cara main</div>
+    <div class="help-body">
+      <h3>Tujuan</h3>
+      <p>Atur filter sehingga jumlah item yang sampai di tujuan <em>persis sama</em> dengan permintaan.</p>
+      <h3>Aturan</h3>
+      <ul>
+        <li>Tap filter untuk memutar mode: <em>terbuka</em> → hanya warna 1 → hanya warna 2.</li>
+        <li>Item lewat dari kiri ke kanan; jika ditolak filter, ia <em>tersangkut</em> di sana.</li>
+        <li>Sampai = sesuai (tidak boleh kurang, tidak boleh lebih).</li>
+        <li>Setiap tap pada filter = 1 langkah.</li>
+      </ul>
+      <h3>Catatan</h3>
+      <p>Kadang filter sudah benar dari awal — jawaban terbaik adalah <em>tidak menyentuh apa pun</em>. Tahan godaan.</p>
+    </div>
+    <button id="help-close" class="primary" data-i18n="help.close">Mengerti</button>
+  </div>
+
+  <div id="overlay">
+    <div id="overlay-title"><span data-i18n="overlay.level">Level</span> <span id="overlay-level"></span> · <span data-i18n="overlay.done">Selesai</span></div>
+    <div id="overlay-score"><span id="overlay-pct">100</span><span class="unit">%</span></div>
+    <div id="overlay-stats">
+      <div><em id="overlay-moves">–</em> <span data-i18n="stat.taps">klik</span> <span class="dim">·</span> <span data-i18n="overlay.optimal">optimal</span> <em id="overlay-optimal">–</em></div>
+      <div class="dim"><span data-i18n="overlay.best">Rekor terbaikmu</span> <em id="overlay-best">–</em></div>
+    </div>
+    <div id="overlay-hint"></div>
+    <div class="overlay-actions">
+      <button id="next-btn" class="primary" data-i18n="overlay.next">Lanjut</button>
+      <button id="retry-btn" class="link" data-i18n="overlay.try_lower">Coba turunkan</button>
+      <button id="share-btn" class="link" data-i18n="overlay.share">Salin replay</button>
+    </div>
+  </div>
+</div>
+
+<script src="../../engine/engine.js"></script>
+<script>
+  /* ==========================================================
+   * KONSTANTA FRAMEWORK
+   * ========================================================== */
+  const STORAGE_KEY   = "guardian:v1";
+  const LAST_USER_KEY = STORAGE_KEY + ":last";
+
+  /* ENGINE v0.3 BINDINGS — Aksiom 5: kalau engine hilang,
+     ganti baris ini dengan implementasi inline. */
+  const loadAll = ()    => Engine.loadAll(STORAGE_KEY);
+  const saveAll = (all) => Engine.saveAll(STORAGE_KEY, all);
+
+  /* ==========================================================
+   * FILTER STATES — Aksiom 3: didefinisikan SEKALI
+   * ========================================================== */
+  const FILTER_OPEN = 0;
+  const FILTER_C0   = 1;  // hanya c0 yang lolos
+  const FILTER_C1   = 2;  // hanya c1 yang lolos
+
+  const FILTER_CYCLE = [FILTER_OPEN, FILTER_C0, FILTER_C1];
+
+  // PASSES[state](colorIdx) → boolean (apakah lolos)
+  const PASSES = {
+    [FILTER_OPEN]: () => true,
+    [FILTER_C0]:   c => c === 0,
+    [FILTER_C1]:   c => c === 1
+  };
+
+  /* ==========================================================
+   * KONFIGURASI LEVEL — Aksiom 5: tambah = satu entry
+   * Field per level:
+   *   { id, label, pipelines: [{ queue, filters, demand }], optimal }
+   *   queue   : array warna [0|1, ...]
+   *   filters : jumlah slot filter (serial)
+   *   demand  : [count_c0, count_c1] yang harus tiba (exact match)
+   *   optimal : minimum tap untuk solve (manual, dihitung di komentar)
+   * ========================================================== */
+  let LEVELS = []; /* F3: diisi Engine.loadLevels() di boot. */
+
+  /* PERSISTENCE — di-bind di puncak file ke Engine. */
+
+  /* ==========================================================
+   * SESSION STATE — Aksiom 4: eksplisit di puncak
+   * ========================================================== */
+  let user      = null;
+  let levelIdx  = 0;
+  let moves     = 0;
+  let bestMoves = {};
+
+  let cfg           = null;
+  let filterStates  = [];   // 2D: filterStates[pipelineIdx][filterIdx]
+  let replayMode   = false; /* F2 */
+  let replayBuffer = [];    /* F2 */
+
+  /* ==========================================================
+   * BUILD LEVEL — pure: cfg → state awal
+   * Filter selalu mulai dari OPEN (Aksiom 4: state awal eksplisit)
+   * ========================================================== */
+  function buildLevel(c) {
+    return c.pipelines.map(p =>
+      new Array(p.filters).fill(FILTER_OPEN)
+    );
+  }
+
+  /* ==========================================================
+   * TRACE — pure: walk queue lewat filters
+   * Output: { arrived: [c0, c1], stuck: [[c0,c1], [c0,c1], ...] }
+   *   stuck[i] = jumlah item per warna yang tersangkut di filter ke-i
+   * ========================================================== */
+  function trace(pipeline, states) {
+    const arrived = [0, 0];
+    const stuck   = states.map(() => [0, 0]);
+
+    for (const item of pipeline.queue) {
+      let blocked = false;
+      for (let i = 0; i < states.length; i++) {
+        if (!PASSES[states[i]](item)) {
+          stuck[i][item]++;
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) arrived[item]++;
+    }
+    return { arrived, stuck };
+  }
+
+  function isWin() {
+    for (let p = 0; p < cfg.pipelines.length; p++) {
+      const { arrived } = trace(cfg.pipelines[p], filterStates[p]);
+      const dem = cfg.pipelines[p].demand;
+      if (arrived[0] !== dem[0] || arrived[1] !== dem[1]) return false;
+    }
+    return true;
+  }
+
+  /* ==========================================================
+   * RENDER
+   * ========================================================== */
+  function colorVar(idx) { return `var(--c${idx})`; }
+
+  function renderItem(colorIdx) {
+    const span = document.createElement("span");
+    span.className = "item";
+    span.style.setProperty("--col", colorVar(colorIdx));
+    return span;
+  }
+
+  function renderQueue(queue) {
+    const q = document.createElement("div");
+    q.className = "queue";
+    for (const c of queue) q.appendChild(renderItem(c));
+    return q;
+  }
+
+  function renderFilter(pipelineIdx, filterIdx, state, stuckCounts) {
+    const btn = document.createElement("button");
+    btn.className = "filter";
+    btn.dataset.state = state;
+    btn.setAttribute("aria-label", "Filter " + (filterIdx + 1));
+
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    btn.appendChild(bar);
+
+    const stuck = document.createElement("div");
+    stuck.className = "stuck";
+    for (let c = 0; c < stuckCounts.length; c++) {
+      for (let n = 0; n < stuckCounts[c]; n++) {
+        const dot = document.createElement("span");
+        dot.className = "item";
+        dot.style.setProperty("--col", colorVar(c));
+        stuck.appendChild(dot);
+      }
+    }
+    btn.appendChild(stuck);
+
+    btn.addEventListener("click", () => onFilterTap(pipelineIdx, filterIdx));
+    return btn;
+  }
+
+  function renderSink(arrived, demand) {
+    const wrap = document.createElement("div");
+    wrap.className = "sink";
+
+    const body = document.createElement("div");
+    body.className = "sink-body";
+    wrap.appendChild(body);
+
+    const dem = document.createElement("div");
+    dem.className = "demand";
+
+    for (let c = 0; c < demand.length; c++) {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.setProperty("--col", colorVar(c));
+
+      if (demand[c] === 0 && arrived[c] === 0) row.classList.add("zero");
+      else if (arrived[c] === demand[c])       row.classList.add("match");
+      else if (arrived[c] >  demand[c])        row.classList.add("over");
+
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      const txt = document.createElement("span");
+      txt.textContent = arrived[c] + " / " + demand[c];
+      row.appendChild(dot);
+      row.appendChild(txt);
+      dem.appendChild(row);
+    }
+    wrap.appendChild(dem);
+    return wrap;
+  }
+
+  function renderPipeline(pIdx) {
+    const pipeline = cfg.pipelines[pIdx];
+    const states   = filterStates[pIdx];
+    const { arrived, stuck } = trace(pipeline, states);
+
+    const row = document.createElement("div");
+    row.className = "pipeline";
+
+    // sumber + queue
+    const src = document.createElement("div");
+    src.className = "source";
+    const dot = document.createElement("div");
+    dot.className = "source-dot";
+    src.appendChild(dot);
+    src.appendChild(renderQueue(pipeline.queue));
+    row.appendChild(src);
+
+    // filter chain dengan pipe segments di antaranya
+    for (let f = 0; f < states.length; f++) {
+      const seg = document.createElement("div");
+      seg.className = "pipe";
+      row.appendChild(seg);
+      row.appendChild(renderFilter(pIdx, f, states[f], stuck[f]));
+    }
+
+    // pipe segment terakhir + sink
+    const seg = document.createElement("div");
+    seg.className = "pipe";
+    row.appendChild(seg);
+    row.appendChild(renderSink(arrived, pipeline.demand));
+
+    return row;
+  }
+
+  function renderBoard() {
+    const $board = document.getElementById("board");
+    $board.innerHTML = "";
+    for (let p = 0; p < cfg.pipelines.length; p++) {
+      $board.appendChild(renderPipeline(p));
+    }
+  }
+
+  function onFilterTap(pIdx, fIdx) {
+    if (isWin()) return;                         // Aksiom 4: setelah menang,
+                                                 // tap dimatikan supaya
+                                                 // state win tidak rusak
+                                                 // sebelum overlay muncul.
+    filterStates[pIdx][fIdx] = Engine.cycle(FILTER_CYCLE, filterStates[pIdx][fIdx]);
+    moves++;
+    bumpStatus();
+    /* v0.3 lifecycle event — `pIdx`/`fIdx` cukup buat replay deterministik. */
+    Engine.events.emit("tap", { brick: "guardian", level: levelIdx, kind: "filter", pIdx, fIdx });
+    renderGame();
+    if (isWin()) setTimeout(showResults, 500);
+  }
+
+  /* ==========================================================
+   * PROFILE LIFECYCLE
+   * ========================================================== */
+  function loadProfile(name) {
+    const all = loadAll();
+    const p   = all[name] || {};
+    user      = name;
+    levelIdx  = Math.min(p.levelIdx ?? 0, LEVELS.length - 1);
+    bestMoves = p.bestMoves ?? {};
+    /* v0.2: pure — pemanggil (bootSession) yang putuskan startLevel(). */
+  }
+
+  function bootSession(name) {
+    loadProfile(name);
+    startLevel();
+  }
+
+  function persist() {
+    const all = loadAll();
+    all[user] = { levelIdx, bestMoves };
+    saveAll(all);
+  }
+
+  function startLevel() {
+    cfg          = LEVELS[levelIdx];
+    filterStates = buildLevel(cfg);
+    moves        = 0;
+    Engine.recorder.start("guardian"); /* F2: reset buffer, mulai rekam. */
+    /* v0.3 lifecycle event — konsumen: replay (F2), leaderboard (F5). */
+    Engine.events.emit("levelStart", { brick: "guardian", level: levelIdx });
+  }
+
+  /* ==========================================================
+   * RENDER SHELL
+   * ========================================================== */
+  function renderHeader() {
+    document.getElementById("level-num").textContent   = "Level " + cfg.id;
+    document.getElementById("level-label").textContent = Engine.t(cfg.label);
+  }
+  function renderStatus() {
+    document.getElementById("status").innerHTML =
+      moves + '<span class="label">klik</span>';
+  }
+  function bumpStatus() {
+    Engine.bumpStatus(document.getElementById("status"));
+  }
+
+  /* F2: Replay */
+  function applyTap(t) { onFilterTap(t.pIdx, t.fIdx); }
+  function tryStartReplay() {
+    if (!replayMode || replayBuffer.length === 0) return;
+    const targetLevel = replayBuffer[0].level;
+    if (levelIdx !== targetLevel) { levelIdx = targetLevel; startLevel(); renderGame(); }
+    replayMode = false;
+    Engine.recorder.replay(replayBuffer, applyTap, 350);
+  }
+
+  function renderGame() {
+    renderHeader();
+    renderStatus();
+    renderBoard();
+  }
+
+  /* ==========================================================
+   * VIEW SWITCHING
+   * ========================================================== */
+  function showLogin() {
+    document.getElementById("login").style.display = "flex";
+    document.getElementById("game").style.display  = "none";
+    document.getElementById("overlay").classList.remove("show");
+  }
+  function showGame() {
+    document.getElementById("login").style.display = "none";
+    document.getElementById("game").style.display  = "flex";
+  }
+
+  /* ==========================================================
+   * RESULTS
+   * Aksiom 1: formula pct branching kecil untuk handle optimal=0
+   * (kasus L12 — pelajaran "tahan godaan").
+   * ========================================================== */
+  function showResults() {
+    const best = bestMoves[cfg.id];
+    /* v0.3 lifecycle event — raw outcome di atas rendering. */
+    Engine.events.emit("win", { brick: "guardian", level: levelIdx, taps: moves, optimal: cfg.optimal });
+    document.getElementById("overlay-level").textContent   = cfg.id;
+    document.getElementById("overlay-moves").textContent   = moves;
+    document.getElementById("overlay-optimal").textContent = cfg.optimal;
+
+    let pct, hint;
+    if (cfg.optimal === 0) {
+      // L12: optimal = 0. Tiap klik mengurangi 20%.
+      pct = Math.max(0, 100 - moves * 20);
+      hint = (moves === 0)
+        ? Engine.tt("hint.guard.untouched", "Sempurna. Tidak menyentuh = jawaban.")
+        : Engine.tt("hint.guard.greedy",   "Tahan godaan klik. Coba 0 klik.");
+    } else {
+      pct = Math.round(Math.min(100, (cfg.optimal / Math.max(moves, 1)) * 100));
+      if      (pct === 100) hint = Engine.tt("hint.guard.perfect", "Sempurna. Tidak ada klik terbuang.");
+      else if (pct >= 80)   hint = Engine.tt("hint.guard.near", "Hampir minimum.");
+      else if (pct >= 60)   hint = Engine.tt("hint.guard.ok", "Bisa lebih ringkas.");
+      else                  hint = Engine.tt("hint.guard.long", "Coba jalur yang lebih pendek.");
+    }
+
+    document.getElementById("overlay-score").innerHTML =
+      '<span id="overlay-pct">' + pct + '</span><span class="unit">%</span>';
+    document.getElementById("overlay-hint").textContent = hint;
+
+    const newBest = (best === undefined || moves < best) ? moves : best;
+    if (newBest !== best) bestMoves[cfg.id] = moves;
+    document.getElementById("overlay-best").textContent = newBest;
+
+    const isLast = levelIdx === LEVELS.length - 1;
+    document.getElementById("next-btn").textContent = isLast ? "Ulangi dari awal" : "Lanjut";
+
+    persist();
+    document.getElementById("overlay").classList.add("show");
+  }
+
+  /* ==========================================================
+   * EVENT WIRING
+   * ========================================================== */
+  document.getElementById("reset").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+    maybeAutoWin();
+  });
+  document.getElementById("retry-btn").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+    maybeAutoWin();
+  });
+  document.getElementById("share-btn").addEventListener("click", function () {
+    const encoded = Engine.recorder.serialize();
+    const url     = location.href.replace(/#.*$/, "") + "#replay=" + encoded;
+    navigator.clipboard.writeText(url).then(function () {
+      const btn = document.getElementById("share-btn");
+      btn.textContent = Engine.tt("overlay.copied", "Tersalin!");
+      setTimeout(function () { btn.textContent = "Salin replay"; }, 2000);
+    }).catch(function () { prompt("Salin link ini:", url); });
+  });
+  document.getElementById("next-btn").addEventListener("click", () => {
+    levelIdx = (levelIdx === LEVELS.length - 1) ? 0 : levelIdx + 1;
+    startLevel();
+    persist();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+    maybeAutoWin();
+  });
+  document.getElementById("logout").addEventListener("click", () => {
+    localStorage.removeItem(LAST_USER_KEY);
+    user = null;
+    document.getElementById("name-input").value = "";
+    showLogin();
+  });
+  document.getElementById("help").addEventListener("click", () => {
+    document.getElementById("help-overlay").classList.add("show");
+  });
+  document.getElementById("help-close").addEventListener("click", () => {
+    document.getElementById("help-overlay").classList.remove("show");
+  });
+  document.getElementById("enter-btn").addEventListener("click", enter);
+  document.getElementById("name-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") enter();
+  });
+
+  function enter() {
+    const name = document.getElementById("name-input").value.trim();
+    if (!name) return;
+    bootSession(name);
+    localStorage.setItem(LAST_USER_KEY, name);
+    showGame();
+    renderGame();
+    if (replayMode) { tryStartReplay(); } else { maybeAutoWin(); }
+  }
+
+  // Aksiom 4: kalau level mulai dalam kondisi sudah win (mis. L12),
+  // overlay muncul setelah jeda singkat — pemain sempat melihat puzzle.
+  function maybeAutoWin() {
+    Engine.maybeAutoWin(isWin, showResults, 900);
+  }
+
+  /* ==========================================================
+   * BOOT
+   * ========================================================== */
+  /* F3: async level load. */
+  Engine.loadLevels("./levels.json", {
+    id: "number", label: "string", pipelines: "array", optimal: "number"
+  }, "guardian").then(function (L) {
+    LEVELS = L;
+    /* F2: deteksi #replay= sebelum boot. */
+    const _hashM = location.hash.match(/^#replay=(.+)$/);
+    if (_hashM) {
+      replayBuffer = Engine.recorder.decode(_hashM[1]);
+      replayMode   = replayBuffer.length > 0;
+    }
+    const lastUser = localStorage.getItem(LAST_USER_KEY);
+    if (lastUser) {
+      bootSession(lastUser);
+      showGame();
+      renderGame();
+      if (replayMode) { tryStartReplay(); } else { maybeAutoWin(); }
+    } else {
+      showLogin();
+    }
+  }).catch(function (err) {
+    console.error(err);
+    document.body.innerHTML =
+      '<p style="padding:2rem;color:var(--accent,red)">' + err.message + '</p>';
+  });
+
+  /* PWA — Engine v0.2: error eksplisit di console.warn. */
+  Engine.registerPWA("./sw.js");
+</script>
+</body>
+</html>

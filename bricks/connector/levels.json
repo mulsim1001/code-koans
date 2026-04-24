@@ -1,0 +1,46 @@
+[
+  {
+    "id": 21, "label": "Hubungkan", "rows": 5, "cols": 5,
+    "sources": [{ "r": 0, "c": 2, "dir": "S", "color": 0 }],
+    "sinks":   [{ "r": 4, "c": 2, "dir": "N", "color": 0 }],
+    "optimal": 6
+  },
+  {
+    "id": 22, "label": "Belok", "rows": 5, "cols": 5,
+    "sources": [{ "r": 0, "c": 0, "dir": "S", "color": 0 }],
+    "sinks":   [{ "r": 4, "c": 4, "dir": "N", "color": 0 }],
+    "optimal": 15
+  },
+  {
+    "id": 23, "label": "Dua jalur", "rows": 5, "cols": 5,
+    "sources": [
+      { "r": 0, "c": 1, "dir": "S", "color": 0 },
+      { "r": 0, "c": 3, "dir": "S", "color": 1 }
+    ],
+    "sinks": [
+      { "r": 4, "c": 1, "dir": "N", "color": 0 },
+      { "r": 4, "c": 3, "dir": "N", "color": 1 }
+    ],
+    "optimal": 12
+  },
+  {
+    "id": 24, "label": "Sudut Jauh", "rows": 6, "cols": 6,
+    "sources": [{ "r": 0, "c": 0, "dir": "S", "color": 0 }],
+    "sinks":   [{ "r": 5, "c": 5, "dir": "N", "color": 0 }],
+    "optimal": 20
+  },
+  {
+    "id": 25, "label": "Tiga Saluran", "rows": 5, "cols": 5,
+    "sources": [
+      { "r": 0, "c": 0, "dir": "S", "color": 0 },
+      { "r": 0, "c": 2, "dir": "S", "color": 1 },
+      { "r": 0, "c": 4, "dir": "S", "color": 2 }
+    ],
+    "sinks": [
+      { "r": 4, "c": 0, "dir": "N", "color": 0 },
+      { "r": 4, "c": 2, "dir": "N", "color": 1 },
+      { "r": 4, "c": 4, "dir": "N", "color": 2 }
+    ],
+    "optimal": 18
+  }
+]

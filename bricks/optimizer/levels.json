@@ -1,0 +1,32 @@
+[
+  {
+    "id": 31, "label": "Pemanasan",
+    "input": 2, "target": 8,
+    "palette": ["ADD2", "MUL2", "ADD4", "ADD6"],
+    "optimal": 1
+  },
+  {
+    "id": 32, "label": "Pilih Jalur",
+    "input": 3, "target": 12,
+    "palette": ["ADD1", "MUL2", "MUL3", "ADD5"],
+    "optimal": 2
+  },
+  {
+    "id": 33, "label": "Pipeline Penuh",
+    "input": 1, "target": 24,
+    "palette": ["ADD1", "ADD3", "MUL2", "MUL3", "ADD5"],
+    "optimal": 3
+  },
+  {
+    "id": 34, "label": "Urutan Penting",
+    "input": 3, "target": 14,
+    "palette": ["ADD1", "ADD4", "MUL2", "ADD5"],
+    "optimal": 2
+  },
+  {
+    "id": 35, "label": "Tiga Lompatan",
+    "input": 1, "target": 30,
+    "palette": ["ADD2", "ADD3", "MUL3", "MUL5"],
+    "optimal": 3
+  }
+]

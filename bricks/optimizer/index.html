@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  OPTIMIZER — World 4: The Optimizer
+  Brick #4 di seri "Brick by Brick".
+  Engine: v0.2 (pakai cycle(), bootSession, PWA wiring inherited)
+  ============================================================
+
+  MEKANIKA
+    Pipeline vertikal: INPUT → [slot1] → [slot2] → [slot3] → OUTPUT.
+    Setiap slot bisa diisi salah satu BUFF dari palette level. Tap slot
+    untuk cycle (kosong → buff1 → buff2 → ... → kosong). Output dihitung
+    live; match target = menang.
+
+  DESAIN BERBASIS FILOSOFI
+    Roadmap World 4 awal: "buff yang ditumpangkan ke World 1–3".
+    Audit apriori roadmap memberi A3=4 karena risiko coupling lintas-brick.
+    Per Aksiom 5 ("tiap brick = repo terpisah") dan Aksiom 2 (Locality),
+    kita pilih jalan yang lulus filosofi: Optimizer SELF-CONTAINED.
+    Mekanika tetap mendemonstrasikan PRINSIP meta-buff (komposisi modifier
+    untuk optimasi base), tapi tanpa membaca state brick lain.
+
+  AUDIT 5 AKSIOM (apriori)
+    A1 Necessity   : 5/5  — 3 slot keras (hint roadmap "jangan jadi RPG"),
+                            tidak ada combo/ult/skill tree.
+    A2 Locality    : 5/5  — applyBuff/computeOutput pure (state → number),
+                            cycle dari engine pure, isWin pure.
+    A3 Single Src  : 5/5  — BUFF_REGISTRY 1 tempat, setiap level cuma
+                            menyebut ID buff (string) dari registry.
+    A4 Visibility  : 5/5  — semua slot aktif terlihat di UI, output live,
+                            match indicator (✓/–) eksplisit, palette legend
+                            di bawah board supaya pemain tahu pilihan.
+    A5 Reversibility: 5/5 — tambah buff = tambah 1 entry registry; tambah
+                            level = tambah 1 entry LEVELS; brick tidak
+                            bergantung apa pun di luar folder.
+    Skor apriori: 25/25.
+
+  LEVEL MVP (3 dari 10 slot di roadmap)
+    L31 "Pemanasan"      — input=2,  target=8,  palette ringan, optimal=1
+    L32 "Pilih Jalur"    — input=3,  target=12, dua solusi mungkin, optimal=2
+    L33 "Pipeline Penuh" — input=1,  target=24, harus pakai 3 slot, optimal=3
+
+  TIDAK ADA (sengaja, tahan godaan):
+    - Reroll palette / dadu acak — bukan domain Optimizer
+    - Buff "spesial" (ult, combo) — Aksiom 1
+    - Coin / shop — bukan Necessity untuk MVP filosofi
+    - Cross-brick state read — Aksiom 5
+-->
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0f0f10" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Optimizer — Brick by Brick</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<style>
+  /* DESIGN TOKENS — diturunkan dari engine v0.2 */
+  :root {
+    --bg:       #0f0f10;
+    --ink-100:  rgba(255, 255, 255, 1);
+    --ink-70:   rgba(255, 255, 255, 0.70);
+    --ink-40:   rgba(255, 255, 255, 0.40);
+    --ink-20:   rgba(255, 255, 255, 0.20);
+    --ink-10:   rgba(255, 255, 255, 0.10);
+    --c2:       #39ff14;  /* aksen Optimizer (kaizen / growth) */
+    --track-w:  0.18em;
+    --track-t:  0.4em;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--ink-100);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-weight: 300;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  @keyframes fade-in    { from { opacity: 0; transform: translateY(6px); }  to { opacity: 1; transform: translateY(0); } }
+  @keyframes pop        { 0% { transform: scale(1); } 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  @keyframes overlay-in { from { opacity: 0; backdrop-filter: blur(0); }    to { opacity: 1; backdrop-filter: blur(8px); } }
+  @keyframes lift-in    { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes glow       { 0%,100% { box-shadow: 0 0 0 0 rgba(57,255,20,0); } 50% { box-shadow: 0 0 24px 0 rgba(57,255,20,0.45); } }
+
+  /* LOGIN — sama persis dengan brick lain */
+  #login {
+    flex: 1;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 32px; padding: 32px 28px;
+    animation: fade-in 0.6s ease-out;
+  }
+  #login h1 { letter-spacing: var(--track-t); font-size: 14px; color: var(--ink-70); }
+  #login p  { font-size: 10px; color: var(--ink-40); letter-spacing: var(--track-w); text-transform: uppercase; margin-top: -16px; }
+  #login input {
+    width: 100%; max-width: 240px;
+    background: transparent; border: none; border-bottom: 1px solid var(--ink-20);
+    color: var(--ink-100); padding: 14px 0; font-size: 16px; text-align: center;
+    font-family: inherit; font-weight: 300; letter-spacing: 0.1em;
+    outline: none; transition: border-bottom-color 0.3s ease;
+  }
+  #login input:focus { border-bottom-color: var(--ink-100); }
+  #login button {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 44px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  #login button:hover  { box-shadow: 0 0 32px 0 rgba(255, 255, 255, 0.18); }
+  #login button:active { transform: scale(0.96); }
+
+  /* SHELL */
+  #game { flex: 1; display: none; flex-direction: column; animation: fade-in 0.5s ease-out; position: relative; }
+  #header { padding: 24px 20px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #level-num   { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-70); text-transform: uppercase; font-weight: 400; }
+  #level-label { font-size: 9px;  letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; }
+
+  #board {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 10px; padding: 8px 16px;
+  }
+
+  /* CHIP — angka tetap (input / output / target) */
+  .chip {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 22px;
+    border: 1px solid var(--ink-20);
+    border-radius: 12px;
+    min-width: 96px;
+  }
+  .chip-label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; }
+  .chip-val   { font-size: 30px; font-weight: 200; color: var(--ink-100); font-variant-numeric: tabular-nums; line-height: 1; }
+  .chip.io    { border-color: var(--ink-20); }
+  .chip.target.match  { border-color: var(--c2); animation: glow 1.4s ease-in-out infinite; }
+  .chip.target.match .chip-val { color: var(--c2); }
+  .chip.output.match  { color: var(--c2); }
+  .chip.output.match .chip-val { color: var(--c2); }
+
+  /* SLOT — buff slot, tap untuk cycle */
+  .slot {
+    background: transparent; border: 1px dashed var(--ink-20); color: var(--ink-40);
+    border-radius: 12px; padding: 10px 22px;
+    min-width: 96px; min-height: 56px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: inherit; font-size: 22px; font-weight: 300;
+    cursor: pointer; transition: border-color 0.2s ease, color 0.2s ease, transform 0.1s ease, background 0.2s ease;
+    font-variant-numeric: tabular-nums;
+  }
+  .slot:hover  { border-color: var(--ink-40); color: var(--ink-70); }
+  .slot:active { transform: scale(0.96); }
+  .slot.filled {
+    border: 1px solid var(--c2);
+    background: rgba(57, 255, 20, 0.06);
+    color: var(--c2);
+  }
+
+  .arrow {
+    font-size: 18px; color: var(--ink-20); line-height: 0.8;
+    margin: -2px 0;
+  }
+
+  /* OUT/TARGET row — sejajar horizontal di akhir */
+  .out-row { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+  .eq      { font-size: 18px; color: var(--ink-40); font-weight: 200; }
+
+  /* PALETTE LEGEND — tampilkan opsi yang tersedia */
+  #palette {
+    display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+    padding: 14px 20px 4px; max-width: 360px; margin: 0 auto;
+  }
+  .legend-chip {
+    font-size: 11px; padding: 5px 10px;
+    border: 1px solid var(--ink-10);
+    border-radius: 999px; color: var(--ink-40);
+    font-variant-numeric: tabular-nums; letter-spacing: 0.04em;
+  }
+
+  /* FOOTER */
+  #footer { padding: 12px 24px 28px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  #status { font-size: 13px; color: var(--ink-70); font-variant-numeric: tabular-nums; }
+  #status .label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); margin-left: 6px; text-transform: uppercase; }
+  #status.bumped { animation: pop 0.45s ease-out; }
+  .quiet-actions { display: flex; gap: 32px; align-items: center; }
+  .link {
+    background: none; border: none; color: var(--ink-40);
+    font-family: inherit; font-size: 10px; letter-spacing: var(--track-w);
+    text-transform: uppercase; cursor: pointer; padding: 6px 4px;
+    transition: color 0.2s ease, transform 0.15s ease;
+  }
+  .link:hover  { color: var(--ink-100); }
+  .link:active { transform: scale(0.96); }
+
+  /* OVERLAY — sama dengan brick lain */
+  #overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.88);
+    display: none; flex-direction: column; justify-content: center; align-items: center;
+    gap: 28px; padding: 40px 28px; z-index: 10;
+    animation: overlay-in 0.5s ease-out;
+  }
+  #overlay.show { display: flex; }
+  #overlay > * { animation: lift-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  #overlay > *:nth-child(1) { animation-delay: 0.05s; }
+  #overlay > *:nth-child(2) { animation-delay: 0.15s; }
+  #overlay > *:nth-child(3) { animation-delay: 0.30s; }
+  #overlay > *:nth-child(4) { animation-delay: 0.40s; }
+  #overlay > *:nth-child(5) { animation-delay: 0.50s; }
+  #overlay-title { font-size: 10px; letter-spacing: var(--track-t); color: var(--ink-40); text-transform: uppercase; }
+  #overlay-score { font-size: 96px; font-weight: 100; line-height: 1; color: var(--ink-100); letter-spacing: -0.02em; display: flex; align-items: baseline; }
+  #overlay-score .unit { font-size: 22px; color: var(--ink-40); margin-left: 6px; font-weight: 200; letter-spacing: 0; }
+  #overlay-stats { font-size: 11px; letter-spacing: var(--track-w); color: var(--ink-70); text-transform: uppercase; text-align: center; line-height: 2.2; }
+  #overlay-stats .dim { color: var(--ink-40); }
+  #overlay-stats em   { font-style: normal; color: var(--ink-100); font-weight: 500; }
+  #overlay-hint { font-size: 10px; letter-spacing: 0.22em; color: var(--ink-40); text-align: center; max-width: 280px; line-height: 1.8; text-transform: uppercase; }
+  .overlay-actions { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 8px; }
+  .primary {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 56px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  .primary:hover  { box-shadow: 0 0 32px rgba(255, 255, 255, 0.2); }
+  .primary:active { transform: scale(0.96); }
+
+  /* HELP OVERLAY — Aksiom 4 */
+  #help-overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.94);
+    display: none; flex-direction: column;
+    justify-content: center; align-items: center;
+    gap: 22px; padding: 40px 28px;
+    z-index: 11; animation: overlay-in 0.4s ease-out;
+  }
+  #help-overlay.show { display: flex; }
+  #help-overlay > * { animation: lift-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  .help-title { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-100); text-transform: uppercase; font-weight: 400; }
+  .help-body  { max-width: 320px; font-size: 12.5px; line-height: 1.7; color: var(--ink-70); font-weight: 300; }
+  .help-body h3 { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; font-weight: 400; margin: 14px 0 4px; }
+  .help-body h3:first-child { margin-top: 0; }
+  .help-body p  { margin: 4px 0; }
+  .help-body ul { padding-left: 16px; margin: 4px 0; }
+  .help-body li { margin: 4px 0; }
+  .help-body em { color: var(--ink-100); font-style: normal; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h1>OPTIMIZER</h1>
+  <p data-i18n="login.hint">masuk untuk menyimpan progres</p>
+  <input id="name-input" type="text" maxlength="16" placeholder="nama kamu" autocomplete="off" data-i18n-placeholder="login.placeholder" aria-label="Nama kamu" />
+  <button id="enter-btn" data-i18n="login.enter" aria-label="Masuk dan mulai bermain">Masuk</button>
+</div>
+
+<div id="game">
+  <div id="header">
+    <div id="level-num"></div>
+    <div id="level-label"></div>
+  </div>
+
+  <div id="board"></div>
+
+  <div id="palette"></div>
+
+  <div id="footer">
+    <div id="status"></div>
+    <div class="quiet-actions">
+      <button id="help" class="link" data-i18n="action.howto" aria-label="Cara main">Cara main</button>
+      <button id="reset" class="link" data-i18n="action.reset" aria-label="Ulang level">Ulang</button>
+      <button id="logout" class="link" data-i18n="action.logout" aria-label="Keluar dari sesi">Keluar</button>
+    </div>
+  </div>
+
+  <div id="help-overlay">
+    <div class="help-title" data-i18n="help.title">Cara main</div>
+    <div class="help-body">
+      <h3>Tujuan</h3>
+      <p>Susun urutan <em>buff</em> sehingga angka <em>IN</em> berubah menjadi <em>GOAL</em>.</p>
+      <h3>Aturan</h3>
+      <ul>
+        <li>Tap slot untuk memutar buff yang tersedia (lihat palet di atas).</li>
+        <li>Buff dijalankan kiri ke kanan: hasil slot 1 jadi input slot 2, dan seterusnya.</li>
+        <li>Slot kosong dilewati. Boleh pakai 1, 2, atau 3 slot.</li>
+        <li>Skor dihitung dari <em>jumlah slot terisi</em> dibanding optimal — bukan dari total tap.</li>
+      </ul>
+      <h3>Catatan</h3>
+      <p>Angka <em>OUT</em> diperbarui setiap tap supaya kamu bisa eksperimen. Itu transparansi pipeline, bukan hint.</p>
+    </div>
+    <button id="help-close" class="primary" data-i18n="help.close">Mengerti</button>
+  </div>
+
+  <div id="overlay">
+    <div id="overlay-title"><span data-i18n="overlay.level">Level</span> <span id="overlay-level"></span> · <span data-i18n="overlay.done">Selesai</span></div>
+    <div id="overlay-score"><span id="overlay-pct">100</span><span class="unit">%</span></div>
+    <div id="overlay-stats">
+      <div><em id="overlay-moves">–</em> <span data-i18n="stat.slots">slot</span> <span class="dim">·</span> <span data-i18n="overlay.optimal">optimal</span> <em id="overlay-optimal">–</em></div>
+      <div class="dim"><span data-i18n="overlay.best">Rekor terbaikmu</span> <em id="overlay-best">–</em> <span data-i18n="stat.suffix.slot">slot</span></div>
+    </div>
+    <div id="overlay-hint"></div>
+    <div class="overlay-actions">
+      <button id="next-btn" class="primary" data-i18n="overlay.next">Lanjut</button>
+      <button id="retry-btn" class="link" data-i18n="overlay.try_lower">Coba turunkan</button>
+      <button id="share-btn" class="link" data-i18n="overlay.share">Salin replay</button>
+    </div>
+  </div>
+</div>
+
+<script src="../../engine/engine.js"></script>
+<script>
+  /* ==========================================================
+   * KONSTANTA
+   * ========================================================== */
+  const STORAGE_KEY   = "optimizer:v1";
+  const LAST_USER_KEY = STORAGE_KEY + ":last";
+  const SLOTS         = 3;  /* keras: roadmap A1 "jangan jadi RPG" */
+
+  /* ==========================================================
+   * BUFF_REGISTRY — Aksiom 3 (Single Source of Truth)
+   * Definisi efek setiap buff hidup di SATU tempat. Level cukup
+   * menyebut ID-nya. Kalau efek harus diubah, ubah di sini saja.
+   * Setiap buff: pure function angka → angka.
+   * ========================================================== */
+  const BUFF_REGISTRY = {
+    ADD1: { label: "+1", apply: n => n + 1 },
+    ADD2: { label: "+2", apply: n => n + 2 },
+    ADD3: { label: "+3", apply: n => n + 3 },
+    ADD4: { label: "+4", apply: n => n + 4 },
+    ADD5: { label: "+5", apply: n => n + 5 },
+    ADD6: { label: "+6", apply: n => n + 6 },
+    MUL2: { label: "×2", apply: n => n * 2 },
+    MUL3: { label: "×3", apply: n => n * 3 },
+  };
+
+  /* ==========================================================
+   * LEVELS — konfigurasi 3 level MVP (slot 31–33 di roadmap)
+   * Field: { id, label, input, target, palette[], optimal }
+   *   palette = array ID buff yang tersedia di level ini
+   *   optimal = jumlah slot terisi minimum untuk solve (manual)
+   * ========================================================== */
+  let LEVELS = []; /* F3: diisi Engine.loadLevels() di boot. */
+
+  /* ==========================================================
+   * ENGINE v0.3 BINDINGS — wrapper tipis ke window.Engine.
+   * Aksiom 5: kalau engine hilang, ganti baris ini dengan
+   * implementasi inline. Lokal & reversible.
+   * ========================================================== */
+  const cycle   = Engine.cycle;
+  const loadAll = ()    => Engine.loadAll(STORAGE_KEY);
+  const saveAll = (all) => Engine.saveAll(STORAGE_KEY, all);
+
+  /* ==========================================================
+   * SESSION STATE — eksplisit di puncak (Aksiom 4)
+   * ========================================================== */
+  let user      = null;
+  let levelIdx  = 0;
+  let moves     = 0;
+  let bestSlots = {};   /* per-level: jumlah slot terisi terkecil yang pernah menang.
+                           Beda dari brick lain yang menyimpan total tap (`bestMoves`).
+                           Optimizer skor = filled vs optimal, bukan tap. */
+  let cfg       = null;
+  let slots     = [];   /* array of buff-ID strings, panjang = SLOTS, null = kosong */
+  let replayMode   = false; /* F2 */
+  let replayBuffer = [];    /* F2 */
+
+  /* ==========================================================
+   * buildLevel(cfg) → state awal
+   * Pure: cfg → { slots: [null, null, null] }
+   * ========================================================== */
+  function buildLevel(cfg) {
+    return { slots: Array(SLOTS).fill(null) };
+  }
+
+  /* ==========================================================
+   * computeOutput(slots) — Aksiom 2 (pure)
+   * Input: array slot ID atau null. Output: angka final.
+   * Membaca BUFF_REGISTRY (read-only). Tidak menyentuh state.
+   * ========================================================== */
+  function computeOutput(slotArr) {
+    return slotArr.reduce((acc, key) => {
+      if (!key) return acc;
+      return BUFF_REGISTRY[key].apply(acc);
+    }, cfg.input);
+  }
+
+  /* ==========================================================
+   * isWin() → bool — Aksiom 2 (pure dari state global yang
+   * dibaca read-only)
+   * ========================================================== */
+  function isWin() {
+    return computeOutput(slots) === cfg.target;
+  }
+
+  /* ==========================================================
+   * filledCount() — berapa slot yang terisi (untuk scoring)
+   * ========================================================== */
+  function filledCount() {
+    return slots.filter(s => s !== null).length;
+  }
+
+  /* ==========================================================
+   * RENDER BOARD — pipeline vertikal
+   * INPUT → SLOT → SLOT → SLOT → OUT row
+   * ========================================================== */
+  function renderBoard() {
+    const $board = document.getElementById("board");
+    $board.innerHTML = "";
+
+    /* INPUT chip */
+    $board.appendChild(makeChip("IN", cfg.input, "io"));
+    $board.appendChild(makeArrow());
+
+    /* 3 slot buttons */
+    for (let i = 0; i < SLOTS; i++) {
+      const buffKey = slots[i];
+      const $slot = document.createElement("button");
+      $slot.className = "slot" + (buffKey ? " filled" : "");
+      $slot.textContent = buffKey ? BUFF_REGISTRY[buffKey].label : "·";
+      $slot.dataset.idx = i;
+      $slot.addEventListener("click", () => onSlotTap(i));
+      $board.appendChild($slot);
+      if (i < SLOTS - 1) $board.appendChild(makeArrow());
+    }
+
+    $board.appendChild(makeArrow());
+
+    /* OUT + TARGET row */
+    const out = computeOutput(slots);
+    const matched = out === cfg.target;
+    const $row = document.createElement("div");
+    $row.className = "out-row";
+    $row.appendChild(makeChip("OUT", out, "output" + (matched ? " match" : "")));
+    const $eq = document.createElement("div");
+    $eq.className = "eq";
+    $eq.textContent = matched ? "=" : "≠";
+    $row.appendChild($eq);
+    $row.appendChild(makeChip("GOAL", cfg.target, "target" + (matched ? " match" : "")));
+    $board.appendChild($row);
+  }
+
+  function makeChip(label, val, extra) {
+    const $c = document.createElement("div");
+    $c.className = "chip " + extra;
+    const $l = document.createElement("div");
+    $l.className = "chip-label";
+    $l.textContent = label;
+    const $v = document.createElement("div");
+    $v.className = "chip-val";
+    $v.textContent = val;
+    $c.appendChild($l);
+    $c.appendChild($v);
+    return $c;
+  }
+
+  function makeArrow() {
+    const $a = document.createElement("div");
+    $a.className = "arrow";
+    $a.textContent = "↓";
+    return $a;
+  }
+
+  /* ==========================================================
+   * RENDER PALETTE LEGEND — Aksiom 4
+   * Tampilkan buff yang tersedia di level ini supaya pemain
+   * tahu pilihan tanpa harus tap-tap acak.
+   * ========================================================== */
+  function renderPalette() {
+    const $p = document.getElementById("palette");
+    $p.innerHTML = "";
+    cfg.palette.forEach(key => {
+      const $chip = document.createElement("div");
+      $chip.className = "legend-chip";
+      $chip.textContent = BUFF_REGISTRY[key].label;
+      $p.appendChild($chip);
+    });
+  }
+
+  /* ==========================================================
+   * INTERAKSI — tap slot → cycle ke buff berikutnya
+   * Pakai cycle() helper engine v0.2.
+   * ========================================================== */
+  function onSlotTap(idx) {
+    if (isWin()) return;                         // Aksiom 4: setelah menang,
+                                                 // tap dimatikan supaya
+                                                 // OUT tidak meleset dari
+                                                 // GOAL sebelum overlay muncul.
+    /* palette efektif untuk cycling: [null, ...palette] */
+    const cycleList = [null, ...cfg.palette];
+    slots[idx] = cycle(cycleList, slots[idx]);
+    moves++;
+    renderStatus();
+    bumpStatus();
+    /* v0.3 lifecycle event — `idx` slot yang di-tap; nilai baru bisa
+       direkonstruksi dari cycleList + state awal. */
+    Engine.events.emit("tap", { brick: "optimizer", level: levelIdx, kind: "cycleSlot", idx });
+    renderBoard();
+    if (isWin()) setTimeout(showResults, 500);
+  }
+
+  /* ==========================================================
+   * PROFILE LIFECYCLE — pola engine v0.2
+   * loadProfile pure, bootSession orchestrator
+   * ========================================================== */
+  function loadProfile(name) {
+    const all = loadAll();
+    const p   = all[name] || {};
+    user      = name;
+    levelIdx  = Math.min(p.levelIdx ?? 0, LEVELS.length - 1);
+    /* fallback ke bestMoves untuk save lama (sebelum rename v0.2).
+       Aksiom 5: pemain tidak kehilangan rekor saat skema diganti. */
+    bestSlots = p.bestSlots ?? p.bestMoves ?? {};
+  }
+
+  function bootSession(name) {
+    loadProfile(name);
+    startLevel();
+  }
+
+  function persist() {
+    const all = loadAll();
+    all[user] = { levelIdx, bestSlots };
+    saveAll(all);
+  }
+
+  function startLevel() {
+    cfg   = LEVELS[levelIdx];
+    slots = buildLevel(cfg).slots;
+    moves = 0;
+    Engine.recorder.start("optimizer"); /* F2: reset buffer, mulai rekam. */
+    /* v0.3 lifecycle event — konsumen: replay (F2), leaderboard (F5). */
+    Engine.events.emit("levelStart", { brick: "optimizer", level: levelIdx });
+  }
+
+  /* ==========================================================
+   * SHELL RENDER
+   * ========================================================== */
+  function renderHeader() {
+    document.getElementById("level-num").textContent   = "Level " + cfg.id;
+    document.getElementById("level-label").textContent = Engine.t(cfg.label);
+  }
+  function renderStatus() {
+    document.getElementById("status").innerHTML =
+      moves + '<span class="label">klik</span>';
+  }
+  function bumpStatus() {
+    Engine.bumpStatus(document.getElementById("status"));
+  }
+
+  /* F2: Replay */
+  function applyTap(t) { onSlotTap(t.idx); }
+  function tryStartReplay() {
+    if (!replayMode || replayBuffer.length === 0) return;
+    const targetLevel = replayBuffer[0].level;
+    if (levelIdx !== targetLevel) { levelIdx = targetLevel; startLevel(); renderGame(); }
+    replayMode = false;
+    Engine.recorder.replay(replayBuffer, applyTap, 350);
+  }
+
+  function renderGame() {
+    renderHeader();
+    renderStatus();
+    renderPalette();
+    renderBoard();
+  }
+
+  /* ==========================================================
+   * VIEW SWITCH
+   * ========================================================== */
+  function showLogin() {
+    document.getElementById("login").style.display = "flex";
+    document.getElementById("game").style.display  = "none";
+    document.getElementById("overlay").classList.remove("show");
+  }
+  function showGame() {
+    document.getElementById("login").style.display = "none";
+    document.getElementById("game").style.display  = "flex";
+  }
+
+  /* ==========================================================
+   * showResults — scoring berdasarkan filled slot vs optimal
+   * Formula: pct = round(100 * optimal / max(filled, 1)).
+   * Pakai jumlah SLOT TERISI saat menang, bukan total tap —
+   * karena tap = eksperimen, yang penting solusi akhir efisien.
+   * Aksiom 4: hitungan transparan, tidak ada bonus tersembunyi.
+   * ========================================================== */
+  function showResults() {
+    const filled = filledCount();
+    const best   = bestSlots[cfg.id];
+
+    /* v0.3 lifecycle event — raw outcome (filled = jumlah slot terisi,
+       bukan total tap; ini metrik "sebaik apa solusi" yang relevan). */
+    Engine.events.emit("win", { brick: "optimizer", level: levelIdx, taps: filled, optimal: cfg.optimal });
+
+    document.getElementById("overlay-level").textContent   = cfg.id;
+    document.getElementById("overlay-moves").textContent   = filled;
+    document.getElementById("overlay-optimal").textContent = cfg.optimal;
+
+    const pct = Math.round(Math.min(100, (cfg.optimal / Math.max(filled, 1)) * 100));
+    let hint;
+    if      (pct === 100) hint = Engine.tt("hint.opt.perfect", "Sempurna. Solusi seminimum mungkin.");
+    else if (pct >= 67)   hint = Engine.tt("hint.opt.ok", "Bagus. Masih bisa lebih ramping.");
+    else                  hint = Engine.tt("hint.opt.long", "Solusi terlalu banyak slot. Coba kombinasi lain.");
+
+    document.getElementById("overlay-score").innerHTML =
+      '<span id="overlay-pct">' + pct + '</span><span class="unit">%</span>';
+    document.getElementById("overlay-hint").textContent = hint;
+
+    /* "Best" = filled slot terkecil yang pernah dicapai */
+    const newBest = (best === undefined || filled < best) ? filled : best;
+    if (newBest !== best) bestSlots[cfg.id] = filled;
+    document.getElementById("overlay-best").textContent = newBest;
+
+    const isLast = levelIdx === LEVELS.length - 1;
+    document.getElementById("next-btn").textContent = isLast ? "Ulangi dari awal" : "Lanjut";
+
+    persist();
+    document.getElementById("overlay").classList.add("show");
+  }
+
+  /* ==========================================================
+   * EVENT WIRING
+   * ========================================================== */
+  document.getElementById("reset").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("retry-btn").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("share-btn").addEventListener("click", function () {
+    const encoded = Engine.recorder.serialize();
+    const url     = location.href.replace(/#.*$/, "") + "#replay=" + encoded;
+    navigator.clipboard.writeText(url).then(function () {
+      const btn = document.getElementById("share-btn");
+      btn.textContent = Engine.tt("overlay.copied", "Tersalin!");
+      setTimeout(function () { btn.textContent = "Salin replay"; }, 2000);
+    }).catch(function () { prompt("Salin link ini:", url); });
+  });
+  document.getElementById("next-btn").addEventListener("click", () => {
+    levelIdx = (levelIdx === LEVELS.length - 1) ? 0 : levelIdx + 1;
+    startLevel();
+    persist();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("logout").addEventListener("click", () => {
+    localStorage.removeItem(LAST_USER_KEY);
+    user = null;
+    document.getElementById("name-input").value = "";
+    showLogin();
+  });
+  document.getElementById("help").addEventListener("click", () => {
+    document.getElementById("help-overlay").classList.add("show");
+  });
+  document.getElementById("help-close").addEventListener("click", () => {
+    document.getElementById("help-overlay").classList.remove("show");
+  });
+  document.getElementById("enter-btn").addEventListener("click", enter);
+  document.getElementById("name-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") enter();
+  });
+
+  function enter() {
+    const name = document.getElementById("name-input").value.trim();
+    if (!name) return;
+    bootSession(name);
+    localStorage.setItem(LAST_USER_KEY, name);
+    showGame();
+    renderGame();
+    tryStartReplay();
+  }
+
+  /* ==========================================================
+   * BOOT
+   * ========================================================== */
+  /* F3: async level load. */
+  Engine.loadLevels("./levels.json", {
+    id: "number", label: "string", input: "number", target: "number",
+    palette: "array", optimal: "number"
+  }, "optimizer").then(function (L) {
+    LEVELS = L;
+    /* F2: deteksi #replay= sebelum boot. */
+    const _hashM = location.hash.match(/^#replay=(.+)$/);
+    if (_hashM) {
+      replayBuffer = Engine.recorder.decode(_hashM[1]);
+      replayMode   = replayBuffer.length > 0;
+    }
+    const lastUser = localStorage.getItem(LAST_USER_KEY);
+    if (lastUser) {
+      bootSession(lastUser);
+      showGame();
+      renderGame();
+      tryStartReplay();
+    } else {
+      showLogin();
+    }
+  }).catch(function (err) {
+    console.error(err);
+    document.body.innerHTML =
+      '<p style="padding:2rem;color:var(--accent,red)">' + err.message + '</p>';
+  });
+
+  /* PWA — Engine v0.2: error eksplisit di console.warn. */
+  Engine.registerPWA("./sw.js");
+</script>
+</body>
+</html>

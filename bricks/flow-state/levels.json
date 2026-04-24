@@ -1,0 +1,9 @@
+[
+  { "id": 1, "label": "Pemanasan",    "colors": 2, "tubes": 4, "seed": 13371 },
+  { "id": 2, "label": "Tiga Warna",   "colors": 3, "tubes": 5, "seed": 24682 },
+  { "id": 3, "label": "Ruang Sempit", "colors": 3, "tubes": 4, "seed": 10017 },
+  { "id": 4, "label": "Empat Warna",  "colors": 4, "tubes": 6, "seed": 42424 },
+  { "id": 5, "label": "Kepadatan",    "colors": 4, "tubes": 5, "seed": 57735 },
+  { "id": 6, "label": "Lima Warna",   "colors": 5, "tubes": 7, "seed": 69420 },
+  { "id": 7, "label": "Enam Warna",   "colors": 6, "tubes": 8, "seed": 80808 }
+]

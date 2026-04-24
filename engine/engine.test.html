@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zen Engine — Test Bench</title>
+<!--
+  Test bench browser-native untuk engine.js v0.3+.
+  Aksiom 1: tanpa framework. assert() inline + counter pass/fail.
+  Aksiom 4: hijau = pass, merah = fail dengan pesan eksplisit.
+  Cara pakai: buka file ini di browser, lihat hasil di halaman + console.
+-->
+<style>
+  body { font: 14px/1.5 ui-monospace, "SF Mono", Consolas, monospace;
+         background: #0f0f10; color: #e8e8e8; padding: 24px; max-width: 800px; margin: 0 auto; }
+  h1 { font-weight: 200; letter-spacing: 0.04em; text-transform: uppercase; font-size: 14px; opacity: .6; margin: 0 0 24px; }
+  #summary { font-size: 24px; font-weight: 200; margin-bottom: 24px; }
+  .ok   { color: #6ee7a8; }
+  .fail { color: #ff6b6b; }
+  .row { padding: 6px 0; border-bottom: 1px solid #1f1f22; display: flex; gap: 12px; }
+  .row .name { flex: 1; }
+  .row .mark { width: 40px; }
+  details { margin-top: 4px; }
+  summary { cursor: pointer; opacity: .6; font-size: 12px; }
+  pre { color: #ff6b6b; padding: 8px 12px; background: #1f1f22; border-radius: 4px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>Zen Engine · Test Bench</h1>
+<div id="summary">Menjalankan…</div>
+<div id="results"></div>
+
+<script src="./engine.js"></script>
+<script>
+"use strict";
+
+const tests = [];
+const T = (name, fn) => tests.push({ name, fn });
+const assert = (cond, msg) => { if (!cond) throw new Error(msg || "assertion failed"); };
+const eq = (a, b, msg) => assert(JSON.stringify(a) === JSON.stringify(b),
+  (msg || "eq") + " — got " + JSON.stringify(a) + ", want " + JSON.stringify(b));
+
+/* === RNG determinism === */
+T("rng: same seed → same sequence", () => {
+  const a = Engine.rng(42), b = Engine.rng(42);
+  for (let i = 0; i < 100; i++) assert(a() === b(), "drift di iterasi " + i);
+});
+
+T("rng: different seed → different sequence", () => {
+  const a = Engine.rng(1)(), b = Engine.rng(2)();
+  assert(a !== b, "seed 1 dan 2 menghasilkan output sama");
+});
+
+T("rng: seed 0 di-handle (tidak NaN/loop)", () => {
+  const r = Engine.rng(0);
+  for (let i = 0; i < 10; i++) {
+    const v = r();
+    assert(typeof v === "number" && v >= 0 && v < 1, "v=" + v + " di iter " + i);
+  }
+});
+
+/* === cycle === */
+T("cycle: wrap di akhir array", () => {
+  const arr = ["a", "b", "c"];
+  eq(Engine.cycle(arr, "a"), "b");
+  eq(Engine.cycle(arr, "c"), "a");
+});
+
+T("cycle: item tidak ada → return arr[0]", () => {
+  // -1+1=0 → arr[0]. Behavior eksisting; test mengikat kontrak.
+  eq(Engine.cycle(["a", "b"], "x"), "a");
+});
+
+/* === event bus === */
+T("events: emit memanggil semua listener dengan payload", () => {
+  const seen = [];
+  const off1 = Engine.events.on("t1", p => seen.push("a:" + p));
+  const off2 = Engine.events.on("t1", p => seen.push("b:" + p));
+  Engine.events.emit("t1", "x");
+  eq(seen, ["a:x", "b:x"]);
+  off1(); off2();
+});
+
+T("events: off berhenti menerima", () => {
+  let n = 0;
+  const off = Engine.events.on("t2", () => n++);
+  Engine.events.emit("t2");
+  off();
+  Engine.events.emit("t2");
+  eq(n, 1);
+});
+
+T("events: listener throw tidak menjatuhkan loop", () => {
+  let after = 0;
+  const off1 = Engine.events.on("t3", () => { throw new Error("bocor"); });
+  const off2 = Engine.events.on("t3", () => after++);
+  // suppress console noise di test runner
+  const orig = console.error; console.error = () => {};
+  Engine.events.emit("t3");
+  console.error = orig;
+  eq(after, 1);
+  off1(); off2();
+});
+
+T("events: emit ke nama tanpa listener = no-op", () => {
+  Engine.events.emit("never-subscribed", { x: 1 });
+  // sukses kalau tidak throw
+});
+
+/* === validateLevel === */
+T("validateLevel: lulus kalau shape benar", () => {
+  const cfg = Engine.validateLevel(
+    { id: "number", label: "string", arr: "array" },
+    { id: 1, label: "x", arr: [1, 2] },
+    "test.A"
+  );
+  eq(cfg.id, 1);
+});
+
+T("validateLevel: throw kalau type salah", () => {
+  let threw = false;
+  try { Engine.validateLevel({ id: "number" }, { id: "satu" }, "test.B"); }
+  catch (e) { threw = true; assert(/test\.B/.test(e.message), "ctx tidak masuk pesan"); }
+  assert(threw, "harus throw");
+});
+
+T("validateLevel: throw kalau bukan object", () => {
+  let threw = false;
+  try { Engine.validateLevel({ id: "number" }, [1, 2], "test.C"); } catch { threw = true; }
+  assert(threw);
+});
+
+T("validateLevel: predikat fungsi", () => {
+  const isPositive = v => typeof v === "number" && v > 0;
+  Engine.validateLevel({ x: isPositive }, { x: 5 }, "test.D"); // OK
+  let threw = false;
+  try { Engine.validateLevel({ x: isPositive }, { x: -1 }, "test.D"); } catch { threw = true; }
+  assert(threw, "negatif harus throw");
+});
+
+/* === recorder === */
+T("recorder: capture tap untuk brick yang sama", () => {
+  Engine.recorder.start("brickA");
+  Engine.events.emit("tap", { brick: "brickA", level: 1, kind: "k", x: 1 });
+  Engine.events.emit("tap", { brick: "brickB", level: 1, kind: "k", x: 9 }); // beda brick → diabaikan
+  Engine.events.emit("tap", { brick: "brickA", level: 1, kind: "k", x: 2 });
+  const enc = Engine.recorder.serialize();
+  Engine.recorder.stop();
+  const dec = Engine.recorder.decode(enc);
+  eq(dec.length, 2);
+  eq(dec[0].x, 1);
+  eq(dec[1].x, 2);
+});
+
+T("recorder: decode string rusak → []", () => {
+  eq(Engine.recorder.decode("###bukan-base64###"), []);
+});
+
+T("recorder: serialize URL-safe (no + / =)", () => {
+  Engine.recorder.start("brickC");
+  // spam payload supaya base64 panjang
+  for (let i = 0; i < 50; i++) {
+    Engine.events.emit("tap", { brick: "brickC", level: 1, kind: "k", n: i, pad: "????>>>" });
+  }
+  const enc = Engine.recorder.serialize();
+  Engine.recorder.stop();
+  assert(!/\+|\/|=/.test(enc), "encoded mengandung char tidak URL-safe: " + enc.slice(0, 80));
+});
+
+/* === loadAll/saveAll === */
+T("loadAll: corrupt → {}", () => {
+  localStorage.setItem("zen-test-corrupt", "{not json");
+  eq(Engine.loadAll("zen-test-corrupt"), {});
+  localStorage.removeItem("zen-test-corrupt");
+});
+
+T("saveAll/loadAll: roundtrip", () => {
+  Engine.saveAll("zen-test-rt", { a: 1, b: [2, 3] });
+  eq(Engine.loadAll("zen-test-rt"), { a: 1, b: [2, 3] });
+  localStorage.removeItem("zen-test-rt");
+});
+
+/* === run === */
+const $results = document.getElementById("results");
+const $summary = document.getElementById("summary");
+let pass = 0, fail = 0;
+
+for (const t of tests) {
+  const row = document.createElement("div");
+  row.className = "row";
+  let mark, err = null;
+  try { t.fn(); mark = "OK"; pass++; }
+  catch (e) { mark = "FAIL"; fail++; err = e; }
+  row.innerHTML =
+    '<span class="mark ' + (mark === "OK" ? "ok" : "fail") + '">' + mark + '</span>' +
+    '<span class="name">' + t.name + '</span>';
+  if (err) {
+    const det = document.createElement("details");
+    det.innerHTML = "<summary>error</summary><pre>" + (err.stack || err.message) + "</pre>";
+    row.appendChild(det);
+  }
+  $results.appendChild(row);
+}
+
+$summary.innerHTML = (fail === 0 ? '<span class="ok">' : '<span class="fail">')
+  + pass + " / " + tests.length + " lulus" + (fail ? " · " + fail + " gagal" : "")
+  + "</span>";
+console.log("[engine.test]", pass + "/" + tests.length, "lulus", fail ? "(" + fail + " gagal)" : "");
+</script>
+</body>
+</html>

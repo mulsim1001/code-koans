@@ -1,0 +1,68 @@
+[
+  {
+    "id": 41, "label": "Pemanasan",
+    "input": 5, "target": 16,
+    "slots": [
+      { "kind": "ADD", "v": 0 },
+      { "kind": "ADD", "v": 3 },
+      { "kind": "MUL", "v": 2 }
+    ],
+    "optimal": 2
+  },
+  {
+    "id": 42, "label": "Kali Satu",
+    "input": 3, "target": 15,
+    "slots": [
+      { "kind": "MUL", "v": 1 },
+      { "kind": "ADD", "v": 2 },
+      { "kind": "MUL", "v": 3 }
+    ],
+    "optimal": 2
+  },
+  {
+    "id": 43, "label": "Bersihkan",
+    "input": 2, "target": 7,
+    "slots": [
+      { "kind": "ADD", "v": 0 },
+      { "kind": "MUL", "v": 2 },
+      { "kind": "MUL", "v": 1 },
+      { "kind": "ADD", "v": 3 }
+    ],
+    "optimal": 2
+  },
+  {
+    "id": 44, "label": "Tampak Penting",
+    "input": 4, "target": 18,
+    "slots": [
+      { "kind": "ADD", "v": 2 },
+      { "kind": "MUL", "v": 1 },
+      { "kind": "ADD", "v": 0 },
+      { "kind": "MUL", "v": 3 }
+    ],
+    "optimal": 2
+  },
+  {
+    "id": 45, "label": "Inti",
+    "input": 1, "target": 10,
+    "slots": [
+      { "kind": "ADD", "v": 0 },
+      { "kind": "ADD", "v": 2 },
+      { "kind": "MUL", "v": 3 },
+      { "kind": "MUL", "v": 1 },
+      { "kind": "ADD", "v": 1 }
+    ],
+    "optimal": 3
+  },
+  {
+    "id": 46, "label": "Lima Rapi",
+    "input": 2, "target": 10,
+    "slots": [
+      { "kind": "MUL", "v": 1 },
+      { "kind": "ADD", "v": 0 },
+      { "kind": "MUL", "v": 3 },
+      { "kind": "ADD", "v": 4 },
+      { "kind": "MUL", "v": 1 }
+    ],
+    "optimal": 2
+  }
+]

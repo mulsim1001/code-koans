@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<!--
+  ============================================================
+  REFACTOR — World 5: The Refactorer
+  Brick #5 di seri "Brick by Brick".
+  Engine: v0.3 (events, validateLevel, recorder, loadLevels — pakai semua).
+  ============================================================
+
+  MEKANIKA
+    Pipeline pre-filled: INPUT → [op1] → [op2] → ... → [opN] → OUT.
+    OUT awal sudah == TARGET (sengaja). Pemain tap slot untuk menonaktifkan.
+    Kalau penonaktifan masih membuat OUT == TARGET → diterima (slot meredup).
+    Kalau OUT meleset → tap di-tolak (shake), slot kembali aktif.
+    Win otomatis saat slot aktif tinggal `optimal` dan OUT masih == TARGET.
+
+  PELAJARAN
+    Refactoring adalah disiplin. Yang paling sederhana sama benarnya dengan
+    yang paling rumit, tapi lebih murah dirawat. Hapus apa yang tidak
+    mengubah hasil.
+
+  AUDIT 5 AKSIOM (apriori)
+    A1 Necessity   : 5/5 — 1 mekanika (toggle slot), tidak ada combo/skill.
+    A2 Locality    : 5/5 — applyOps & isValid pure (state → number).
+    A3 Single Src  : 5/5 — formula apply hidup di applyOps; level cuma data.
+    A4 Visibility  : 5/5 — OUT live, slot aktif/non-aktif eksplisit, shake
+                            saat tap invalid (gagal terlihat, tidak diam).
+    A5 Reversibility: 5/5 — toggle slot reversibel by design; brick self-
+                            contained, tidak baca state brick lain.
+    Skor apriori: 25/25.
+-->
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#0f0f10" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Refactor — Brick by Brick</title>
+<link rel="icon" href="./icon.svg" type="image/svg+xml" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<style>
+  :root {
+    --bg:       #0f0f10;
+    --ink-100:  rgba(255, 255, 255, 1);
+    --ink-70:   rgba(255, 255, 255, 0.70);
+    --ink-40:   rgba(255, 255, 255, 0.40);
+    --ink-20:   rgba(255, 255, 255, 0.20);
+    --ink-10:   rgba(255, 255, 255, 0.10);
+    --c5:       #ffd166;     /* aksen Refactor — kuning hangat (clean) */
+    --warn:     #ff6b6b;
+    --track-w:  0.18em;
+    --track-t:  0.4em;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: var(--bg);
+    color: var(--ink-100);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    font-weight: 300;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  @keyframes fade-in    { from { opacity: 0; transform: translateY(6px); }  to { opacity: 1; transform: translateY(0); } }
+  @keyframes pop        { 0% { transform: scale(1); } 40% { transform: scale(1.15); } 100% { transform: scale(1); } }
+  @keyframes overlay-in { from { opacity: 0; backdrop-filter: blur(0); }    to { opacity: 1; backdrop-filter: blur(8px); } }
+  @keyframes lift-in    { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes glow       { 0%,100% { box-shadow: 0 0 0 0 rgba(255,209,102,0); } 50% { box-shadow: 0 0 24px 0 rgba(255,209,102,0.45); } }
+  @keyframes shake      { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+
+  /* LOGIN — sama persis dengan brick lain (Aksiom 3 di level UX) */
+  #login {
+    flex: 1;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    gap: 32px; padding: 32px 28px;
+    animation: fade-in 0.6s ease-out;
+  }
+  #login h1 { letter-spacing: var(--track-t); font-size: 14px; color: var(--ink-70); }
+  #login p  { font-size: 10px; color: var(--ink-40); letter-spacing: var(--track-w); text-transform: uppercase; margin-top: -16px; }
+  #login input {
+    width: 100%; max-width: 240px;
+    background: transparent; border: none; border-bottom: 1px solid var(--ink-20);
+    color: var(--ink-100); padding: 14px 0; font-size: 16px; text-align: center;
+    font-family: inherit; font-weight: 300; letter-spacing: 0.1em;
+    outline: none; transition: border-bottom-color 0.3s ease;
+  }
+  #login input:focus { border-bottom-color: var(--ink-100); }
+  #login button {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 44px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  #login button:hover  { box-shadow: 0 0 32px 0 rgba(255, 255, 255, 0.18); }
+  #login button:active { transform: scale(0.96); }
+
+  /* SHELL */
+  #game { flex: 1; display: none; flex-direction: column; animation: fade-in 0.5s ease-out; position: relative; }
+  #header { padding: 24px 20px 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  #level-num   { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-70); text-transform: uppercase; font-weight: 400; }
+  #level-label { font-size: 9px;  letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; }
+
+  #board {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 8px; padding: 8px 16px;
+  }
+
+  /* CHIP */
+  .chip {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 22px;
+    border: 1px solid var(--ink-20);
+    border-radius: 12px;
+    min-width: 96px;
+  }
+  .chip-label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; }
+  .chip-val   { font-size: 30px; font-weight: 200; color: var(--ink-100); font-variant-numeric: tabular-nums; line-height: 1; }
+  .chip.target.match  { border-color: var(--c5); animation: glow 1.4s ease-in-out infinite; }
+  .chip.target.match .chip-val { color: var(--c5); }
+  .chip.output.match  { color: var(--c5); }
+  .chip.output.match .chip-val { color: var(--c5); }
+
+  /* SLOT */
+  .slot {
+    background: transparent;
+    border: 1px solid var(--c5);
+    background: rgba(255, 209, 102, 0.06);
+    color: var(--c5);
+    border-radius: 12px; padding: 10px 22px;
+    min-width: 96px; min-height: 56px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: inherit; font-size: 22px; font-weight: 300;
+    cursor: pointer; transition: opacity 0.2s ease, color 0.2s ease, transform 0.1s ease, background 0.2s ease;
+    font-variant-numeric: tabular-nums;
+  }
+  .slot:active        { transform: scale(0.96); }
+  .slot.removed       {
+    border: 1px dashed var(--ink-20);
+    background: transparent;
+    color: var(--ink-40);
+    text-decoration: line-through;
+    text-decoration-color: var(--ink-40);
+  }
+  .slot.shake { animation: shake 0.42s ease-in-out; border-color: var(--warn); color: var(--warn); }
+
+  .arrow {
+    font-size: 18px; color: var(--ink-20); line-height: 0.8;
+    margin: -2px 0;
+  }
+
+  .out-row { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+  .eq      { font-size: 18px; color: var(--ink-40); font-weight: 200; }
+
+  /* FOOTER */
+  #footer { padding: 12px 24px 28px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+  #status { font-size: 13px; color: var(--ink-70); font-variant-numeric: tabular-nums; }
+  #status .label { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); margin-left: 6px; text-transform: uppercase; }
+  #status.bumped { animation: pop 0.45s ease-out; }
+  .quiet-actions { display: flex; gap: 32px; align-items: center; }
+  .link {
+    background: none; border: none; color: var(--ink-40);
+    font-family: inherit; font-size: 10px; letter-spacing: var(--track-w);
+    text-transform: uppercase; cursor: pointer; padding: 6px 4px;
+    transition: color 0.2s ease, transform 0.15s ease;
+  }
+  .link:hover  { color: var(--ink-100); }
+  .link:active { transform: scale(0.96); }
+
+  /* OVERLAY */
+  #overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.88);
+    display: none; flex-direction: column; justify-content: center; align-items: center;
+    gap: 28px; padding: 40px 28px; z-index: 10;
+    animation: overlay-in 0.5s ease-out;
+  }
+  #overlay.show { display: flex; }
+  #overlay > * { animation: lift-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  #overlay > *:nth-child(1) { animation-delay: 0.05s; }
+  #overlay > *:nth-child(2) { animation-delay: 0.15s; }
+  #overlay > *:nth-child(3) { animation-delay: 0.30s; }
+  #overlay > *:nth-child(4) { animation-delay: 0.40s; }
+  #overlay > *:nth-child(5) { animation-delay: 0.50s; }
+  #overlay-title { font-size: 10px; letter-spacing: var(--track-t); color: var(--ink-40); text-transform: uppercase; }
+  #overlay-score { font-size: 96px; font-weight: 100; line-height: 1; color: var(--ink-100); letter-spacing: -0.02em; display: flex; align-items: baseline; }
+  #overlay-score .unit { font-size: 22px; color: var(--ink-40); margin-left: 6px; font-weight: 200; letter-spacing: 0; }
+  #overlay-stats { font-size: 11px; letter-spacing: var(--track-w); color: var(--ink-70); text-transform: uppercase; text-align: center; line-height: 2.2; }
+  #overlay-stats .dim { color: var(--ink-40); }
+  #overlay-stats em   { font-style: normal; color: var(--ink-100); font-weight: 500; }
+  #overlay-hint { font-size: 10px; letter-spacing: 0.22em; color: var(--ink-40); text-align: center; max-width: 280px; line-height: 1.8; text-transform: uppercase; }
+  .overlay-actions { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 8px; }
+  .primary {
+    background: var(--ink-100); color: var(--bg); border: none;
+    padding: 14px 56px; border-radius: 999px;
+    font-family: inherit; font-size: 11px; font-weight: 500;
+    letter-spacing: var(--track-t); text-transform: uppercase;
+    cursor: pointer; transition: transform 0.15s ease, box-shadow 0.3s ease;
+  }
+  .primary:hover  { box-shadow: 0 0 32px rgba(255, 255, 255, 0.2); }
+  .primary:active { transform: scale(0.96); }
+
+  /* HELP OVERLAY */
+  #help-overlay {
+    position: absolute; inset: 0;
+    background: rgba(15, 15, 16, 0.94);
+    display: none; flex-direction: column;
+    justify-content: center; align-items: center;
+    gap: 22px; padding: 40px 28px;
+    z-index: 11; animation: overlay-in 0.4s ease-out;
+  }
+  #help-overlay.show { display: flex; }
+  #help-overlay > * { animation: lift-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+  .help-title { font-size: 11px; letter-spacing: var(--track-t); color: var(--ink-100); text-transform: uppercase; font-weight: 400; }
+  .help-body  { max-width: 320px; font-size: 12.5px; line-height: 1.7; color: var(--ink-70); font-weight: 300; }
+  .help-body h3 { font-size: 9px; letter-spacing: var(--track-w); color: var(--ink-40); text-transform: uppercase; font-weight: 400; margin: 14px 0 4px; }
+  .help-body h3:first-child { margin-top: 0; }
+  .help-body p  { margin: 4px 0; }
+  .help-body ul { padding-left: 16px; margin: 4px 0; }
+  .help-body li { margin: 4px 0; }
+  .help-body em { color: var(--ink-100); font-style: normal; font-weight: 400; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h1>REFACTOR</h1>
+  <p data-i18n="login.hint">masuk untuk menyimpan progres</p>
+  <input id="name-input" type="text" maxlength="16" placeholder="nama kamu" autocomplete="off" data-i18n-placeholder="login.placeholder" aria-label="Nama kamu" />
+  <button id="enter-btn" data-i18n="login.enter" aria-label="Masuk dan mulai bermain">Masuk</button>
+</div>
+
+<div id="game">
+  <div id="header">
+    <div id="level-num"></div>
+    <div id="level-label"></div>
+  </div>
+
+  <div id="board"></div>
+
+  <div id="footer">
+    <div id="status"></div>
+    <div class="quiet-actions">
+      <button id="help" class="link" data-i18n="action.howto" aria-label="Cara main">Cara main</button>
+      <button id="reset" class="link" data-i18n="action.reset" aria-label="Ulang level">Ulang</button>
+      <button id="logout" class="link" data-i18n="action.logout" aria-label="Keluar dari sesi">Keluar</button>
+    </div>
+  </div>
+
+  <div id="help-overlay">
+    <div class="help-title" data-i18n="help.title">Cara main</div>
+    <div class="help-body">
+      <h3>Tujuan</h3>
+      <p>Pipeline awal sudah menghasilkan <em>GOAL</em>. Tugasmu: hapus slot operator yang tidak mengubah hasil — sampai sisanya seminimum mungkin.</p>
+      <h3>Aturan</h3>
+      <ul>
+        <li>Tap slot untuk menonaktifkan. Tap lagi untuk mengembalikan.</li>
+        <li>Kalau penghapusan membuat <em>OUT ≠ GOAL</em>, slot ditolak (shake).</li>
+        <li>Skor = optimal ÷ jumlah slot aktif × 100%. Sisakan sesedikit mungkin.</li>
+        <li>Win otomatis saat sisa slot aktif = optimal.</li>
+      </ul>
+    </div>
+    <button id="help-close" class="primary" data-i18n="help.close">Mengerti</button>
+  </div>
+
+  <div id="overlay">
+    <div id="overlay-title"><span data-i18n="overlay.level">Level</span> <span id="overlay-level"></span> · <span data-i18n="overlay.done">Selesai</span></div>
+    <div id="overlay-score"><span id="overlay-pct">100</span><span class="unit">%</span></div>
+    <div id="overlay-stats">
+      <div><em id="overlay-moves">–</em> <span data-i18n="stat.slots">slot</span> <span class="dim">·</span> <span data-i18n="overlay.optimal">optimal</span> <em id="overlay-optimal">–</em></div>
+      <div class="dim"><span data-i18n="overlay.best">Rekor terbaikmu</span> <em id="overlay-best">–</em> <span data-i18n="stat.suffix.slot">slot</span></div>
+    </div>
+    <div id="overlay-hint"></div>
+    <div class="overlay-actions">
+      <button id="next-btn" class="primary" data-i18n="overlay.next">Lanjut</button>
+      <button id="retry-btn" class="link" data-i18n="overlay.retry">Ulang level</button>
+      <button id="share-btn" class="link" data-i18n="overlay.share">Salin replay</button>
+    </div>
+  </div>
+</div>
+
+<script src="../../engine/engine.js"></script>
+<script>
+  /* ==========================================================
+   * KONSTANTA
+   * ========================================================== */
+  const STORAGE_KEY   = "refactor:v1";
+  const LAST_USER_KEY = STORAGE_KEY + ":last";
+
+  /* ==========================================================
+   * LEVELS — diisi oleh Engine.loadLevels di boot.
+   * Schema: { id, label, input, target, slots: [{kind, v}], optimal }
+   *   slots = array operator pre-filled (initial state SEMUA aktif).
+   *   optimal = jumlah slot aktif minimum yang masih == target.
+   * ========================================================== */
+  let LEVELS = [];
+
+  /* ==========================================================
+   * SESSION STATE — eksplisit di puncak (Aksiom 4)
+   * ========================================================== */
+  let user      = null;
+  let levelIdx  = 0;
+  let moves     = 0;          /* jumlah tap (untuk telemetri, bukan skor) */
+  let bestSlots = {};         /* per-level: jumlah slot aktif terkecil saat menang */
+  let cfg       = null;
+  let active    = [];         /* array<bool>, length = cfg.slots.length */
+  let won       = false;
+  let replayMode   = false;
+  let replayBuffer = [];
+
+  /* ==========================================================
+   * applyOps — Aksiom 2 (pure)
+   * Input: array slot [{kind,v}], array<bool> active
+   * Output: angka final
+   * ========================================================== */
+  function applyOps(slotArr, activeArr, input) {
+    let v = input;
+    for (let i = 0; i < slotArr.length; i++) {
+      if (!activeArr[i]) continue;
+      const s = slotArr[i];
+      if      (s.kind === "ADD") v += s.v;
+      else if (s.kind === "MUL") v *= s.v;
+    }
+    return v;
+  }
+
+  function currentOutput() {
+    return applyOps(cfg.slots, active, cfg.input);
+  }
+
+  function activeCount() {
+    return active.reduce((n, a) => n + (a ? 1 : 0), 0);
+  }
+
+  /* ==========================================================
+   * buildLevel — pure, semua slot aktif
+   * ========================================================== */
+  function buildLevel(c) {
+    return { active: c.slots.map(() => true) };
+  }
+
+  /* ==========================================================
+   * RENDER
+   * ========================================================== */
+  function renderHeader() {
+    document.getElementById("level-num").textContent   = "Level " + cfg.id;
+    document.getElementById("level-label").textContent = Engine.t(cfg.label);
+  }
+
+  function renderStatus() {
+    document.getElementById("status").innerHTML =
+      activeCount() + '/' + cfg.slots.length +
+      '<span class="label">slot aktif</span>';
+  }
+
+  function bumpStatus() {
+    Engine.bumpStatus(document.getElementById("status"));
+  }
+
+  function makeChip(label, val, extra) {
+    const $c = document.createElement("div");
+    $c.className = "chip " + extra;
+    const $l = document.createElement("div"); $l.className = "chip-label"; $l.textContent = label;
+    const $v = document.createElement("div"); $v.className = "chip-val";   $v.textContent = val;
+    $c.appendChild($l); $c.appendChild($v);
+    return $c;
+  }
+  function makeArrow() {
+    const $a = document.createElement("div"); $a.className = "arrow"; $a.textContent = "↓";
+    return $a;
+  }
+
+  function opLabel(s) {
+    return (s.kind === "ADD" ? "+" : "×") + s.v;
+  }
+
+  function renderBoard() {
+    const $board = document.getElementById("board");
+    $board.innerHTML = "";
+
+    $board.appendChild(makeChip("IN", cfg.input, "io"));
+    $board.appendChild(makeArrow());
+
+    for (let i = 0; i < cfg.slots.length; i++) {
+      const s = cfg.slots[i];
+      const $slot = document.createElement("button");
+      $slot.className = "slot" + (active[i] ? "" : " removed");
+      $slot.textContent = opLabel(s);
+      $slot.dataset.idx = i;
+      $slot.addEventListener("click", () => onSlotTap(i));
+      $board.appendChild($slot);
+      if (i < cfg.slots.length - 1) $board.appendChild(makeArrow());
+    }
+
+    $board.appendChild(makeArrow());
+
+    const out = currentOutput();
+    const matched = out === cfg.target;
+    const $row = document.createElement("div");
+    $row.className = "out-row";
+    $row.appendChild(makeChip("OUT", out, "output" + (matched ? " match" : "")));
+    const $eq = document.createElement("div"); $eq.className = "eq"; $eq.textContent = matched ? "=" : "≠";
+    $row.appendChild($eq);
+    $row.appendChild(makeChip("GOAL", cfg.target, "target" + (matched ? " match" : "")));
+    $board.appendChild($row);
+  }
+
+  /* ==========================================================
+   * INTERAKSI — toggle slot. Kalau invalid → revert + shake.
+   * Aksiom 4: gagal terlihat (shake), bukan diam.
+   * ========================================================== */
+  function onSlotTap(idx) {
+    if (won) return;
+    const wasActive = active[idx];
+    active[idx] = !wasActive;
+    const out = currentOutput();
+    if (out !== cfg.target) {
+      /* revert */
+      active[idx] = wasActive;
+      const $btn = document.querySelector('.slot[data-idx="' + idx + '"]');
+      if ($btn) {
+        $btn.classList.remove("shake");
+        void $btn.offsetWidth;
+        $btn.classList.add("shake");
+      }
+      return;
+    }
+    moves++;
+    Engine.events.emit("tap", { brick: "refactor", level: levelIdx, kind: "toggle", idx });
+    renderStatus(); bumpStatus(); renderBoard();
+    if (activeCount() === cfg.optimal) {
+      won = true;
+      setTimeout(showResults, 500);
+    }
+  }
+
+  /* ==========================================================
+   * PROFILE LIFECYCLE
+   * ========================================================== */
+  function loadProfile(name) {
+    const all = Engine.loadAll(STORAGE_KEY);
+    const p   = all[name] || {};
+    user      = name;
+    levelIdx  = Math.min(p.levelIdx ?? 0, LEVELS.length - 1);
+    bestSlots = p.bestSlots ?? {};
+  }
+  function bootSession(name) { loadProfile(name); startLevel(); }
+  function persist() {
+    const all = Engine.loadAll(STORAGE_KEY);
+    all[user] = { levelIdx, bestSlots };
+    Engine.saveAll(STORAGE_KEY, all);
+  }
+  function startLevel() {
+    cfg    = LEVELS[levelIdx];
+    active = buildLevel(cfg).active;
+    moves  = 0;
+    won    = false;
+    Engine.recorder.start("refactor");
+    Engine.events.emit("levelStart", { brick: "refactor", level: levelIdx });
+  }
+
+  /* ==========================================================
+   * SHELL
+   * ========================================================== */
+  function renderGame() { renderHeader(); renderStatus(); renderBoard(); }
+  function showLogin() {
+    document.getElementById("login").style.display = "flex";
+    document.getElementById("game").style.display  = "none";
+    document.getElementById("overlay").classList.remove("show");
+  }
+  function showGame() {
+    document.getElementById("login").style.display = "none";
+    document.getElementById("game").style.display  = "flex";
+  }
+
+  /* F2 Replay */
+  function applyTap(t) { onSlotTap(t.idx); }
+  function tryStartReplay() {
+    if (!replayMode || replayBuffer.length === 0) return;
+    const targetLevel = replayBuffer[0].level;
+    if (levelIdx !== targetLevel) { levelIdx = targetLevel; startLevel(); renderGame(); }
+    replayMode = false;
+    Engine.recorder.replay(replayBuffer, applyTap, 350);
+  }
+
+  /* ==========================================================
+   * showResults
+   * Skor = optimal / activeCount × 100. Dengan auto-win di
+   * activeCount === optimal, base case selalu 100% — tapi user
+   * juga bisa "menyerah" via reset; replay bisa berhenti lebih awal
+   * (future feature). Formula tetap konsisten dengan Optimizer.
+   * ========================================================== */
+  function showResults() {
+    const filled = activeCount();
+    const best   = bestSlots[cfg.id];
+
+    Engine.events.emit("win", { brick: "refactor", level: levelIdx, taps: filled, optimal: cfg.optimal });
+
+    document.getElementById("overlay-level").textContent   = cfg.id;
+    document.getElementById("overlay-moves").textContent   = filled;
+    document.getElementById("overlay-optimal").textContent = cfg.optimal;
+
+    const pct = Math.round(Math.min(100, (cfg.optimal / Math.max(filled, 1)) * 100));
+    let hint;
+    if      (pct === 100) hint = Engine.tt("hint.ref.perfect", "Sempurna. Refactor minimum.");
+    else if (pct >= 67)   hint = Engine.tt("hint.ref.ok", "Bagus. Masih bisa lebih ramping.");
+    else                  hint = Engine.tt("hint.ref.long", "Slot tersisa terlalu banyak. Coba urutan lain.");
+
+    document.getElementById("overlay-score").innerHTML =
+      '<span id="overlay-pct">' + pct + '</span><span class="unit">%</span>';
+    document.getElementById("overlay-hint").textContent = hint;
+
+    const newBest = (best === undefined || filled < best) ? filled : best;
+    if (newBest !== best) bestSlots[cfg.id] = filled;
+    document.getElementById("overlay-best").textContent = newBest;
+
+    const isLast = levelIdx === LEVELS.length - 1;
+    document.getElementById("next-btn").textContent = isLast ? "Ulangi dari awal" : "Lanjut";
+
+    persist();
+    document.getElementById("overlay").classList.add("show");
+  }
+
+  /* ==========================================================
+   * EVENT WIRING
+   * ========================================================== */
+  document.getElementById("reset").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("retry-btn").addEventListener("click", () => {
+    startLevel();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("share-btn").addEventListener("click", function () {
+    const encoded = Engine.recorder.serialize();
+    const url     = location.href.replace(/#.*$/, "") + "#replay=" + encoded;
+    navigator.clipboard.writeText(url).then(function () {
+      const btn = document.getElementById("share-btn");
+      btn.textContent = Engine.tt("overlay.copied", "Tersalin!");
+      setTimeout(function () { btn.textContent = "Salin replay"; }, 2000);
+    }).catch(function () { prompt("Salin link ini:", url); });
+  });
+  document.getElementById("next-btn").addEventListener("click", () => {
+    levelIdx = (levelIdx === LEVELS.length - 1) ? 0 : levelIdx + 1;
+    startLevel();
+    persist();
+    document.getElementById("overlay").classList.remove("show");
+    renderGame();
+  });
+  document.getElementById("logout").addEventListener("click", () => {
+    localStorage.removeItem(LAST_USER_KEY);
+    user = null;
+    document.getElementById("name-input").value = "";
+    showLogin();
+  });
+  document.getElementById("help").addEventListener("click", () => {
+    document.getElementById("help-overlay").classList.add("show");
+  });
+  document.getElementById("help-close").addEventListener("click", () => {
+    document.getElementById("help-overlay").classList.remove("show");
+  });
+  document.getElementById("enter-btn").addEventListener("click", enter);
+  document.getElementById("name-input").addEventListener("keydown", e => {
+    if (e.key === "Enter") enter();
+  });
+
+  function enter() {
+    const name = document.getElementById("name-input").value.trim();
+    if (!name) return;
+    bootSession(name);
+    localStorage.setItem(LAST_USER_KEY, name);
+    showGame();
+    renderGame();
+    tryStartReplay();
+  }
+
+  /* ==========================================================
+   * BOOT
+   * ========================================================== */
+  Engine.loadLevels("./levels.json", {
+    id: "number", label: "string", input: "number", target: "number",
+    slots: "array", optimal: "number"
+  }, "refactor").then(function (L) {
+    LEVELS = L;
+    const _hashM = location.hash.match(/^#replay=(.+)$/);
+    if (_hashM) {
+      replayBuffer = Engine.recorder.decode(_hashM[1]);
+      replayMode   = replayBuffer.length > 0;
+    }
+    const lastUser = localStorage.getItem(LAST_USER_KEY);
+    if (lastUser) {
+      bootSession(lastUser);
+      showGame();
+      renderGame();
+      tryStartReplay();
+    } else {
+      showLogin();
+    }
+  }).catch(function (err) {
+    console.error(err);
+    document.body.innerHTML =
+      '<p style="padding:2rem;color:var(--accent,red)">' + err.message + '</p>';
+  });
+
+  Engine.registerPWA("./sw.js");
+</script>
+</body>
+</html>

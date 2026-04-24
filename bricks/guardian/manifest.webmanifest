@@ -1,0 +1,20 @@
+{
+  "name": "Guardian",
+  "short_name": "Guard",
+  "description": "Saring aliran, jaga kebersihan tujuan. World 2 — The Guardian.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f0f10",
+  "theme_color": "#0f0f10",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

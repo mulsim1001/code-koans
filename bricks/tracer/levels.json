@@ -1,0 +1,56 @@
+[
+  {
+    "id": 51, "label": "Bisect",
+    "input": 5,
+    "ops": [{"kind":"ADD","v":3},{"kind":"MUL","v":2}],
+    "buggyIdx": 1, "actualV": 3,
+    "expected": 16,
+    "actual": 24,
+    "optimal": 2
+  },
+  {
+    "id": 52, "label": "Tiga Stage",
+    "input": 2,
+    "ops": [{"kind":"ADD","v":1},{"kind":"MUL","v":4},{"kind":"ADD","v":2}],
+    "buggyIdx": 0, "actualV": 5,
+    "expected": 14,
+    "actual": 30,
+    "optimal": 3
+  },
+  {
+    "id": 53, "label": "Cabang Empat",
+    "input": 1,
+    "ops": [{"kind":"ADD","v":2},{"kind":"MUL","v":3},{"kind":"ADD","v":5},{"kind":"MUL","v":2}],
+    "buggyIdx": 2, "actualV": 1,
+    "expected": 28,
+    "actual": 20,
+    "optimal": 3
+  },
+  {
+    "id": 54, "label": "Pohon Lima",
+    "input": 0,
+    "ops": [{"kind":"ADD","v":3},{"kind":"MUL","v":2},{"kind":"ADD","v":1},{"kind":"MUL","v":3},{"kind":"ADD","v":4}],
+    "buggyIdx": 3, "actualV": 4,
+    "expected": 25,
+    "actual": 32,
+    "optimal": 4
+  },
+  {
+    "id": 55, "label": "Enam Tahap",
+    "input": 1,
+    "ops": [{"kind":"ADD","v":1},{"kind":"MUL","v":2},{"kind":"ADD","v":3},{"kind":"MUL","v":2},{"kind":"ADD","v":1},{"kind":"MUL","v":3}],
+    "buggyIdx": 1, "actualV": 5,
+    "expected": 45,
+    "actual": 81,
+    "optimal": 4
+  },
+  {
+    "id": 56, "label": "Delapan Tahap",
+    "input": 1,
+    "ops": [{"kind":"ADD","v":2},{"kind":"MUL","v":2},{"kind":"ADD","v":1},{"kind":"MUL","v":3},{"kind":"ADD","v":2},{"kind":"MUL","v":2},{"kind":"ADD","v":1},{"kind":"MUL","v":2}],
+    "buggyIdx": 5, "actualV": 5,
+    "expected": 94,
+    "actual": 232,
+    "optimal": 4
+  }
+]
